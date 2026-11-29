@@ -26749,7 +26749,7 @@ window.renderDeclarationsTable = function() {
       <button type="button" onclick="window.beyKapanisListeKapat()" style="border:1px solid var(--border);background:transparent;color:var(--text-secondary);border-radius:8px;padding:4px 11px;cursor:pointer;font-weight:700;">✕</button>
     </div>
     <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.55;margin-bottom:12px;"><b>Sorgula</b> numarayı panoya kopyalar ve Bakanlık sorgu sayfasını yeni sekmede açar: kutuya yapıştırın (Ctrl+V), güvenlik kodunu girin. Kapandıysa <b>Kartı aç</b> ile Durum'u kendiniz <b>Kapalı</b> yapın — portal hiçbir aracı kendiliğinden kapatmaz.</div>
-    <div style="font-size:12px;color:var(--text-secondary);line-height:1.55;margin-bottom:12px;padding:9px 12px;border:1px dashed var(--border);border-radius:9px;">⚡ <b>Numara kendiliğinden yazılsın:</b> tarayıcıya bir kez <a href="https://www.tampermonkey.net/" target="_blank" rel="noopener" style="color:#3b82f6;">Tampermonkey</a> eklentisini kurun, sonra <a href="beyanname_doldur.user.js" target="_blank" rel="noopener" style="color:#3b82f6;font-weight:700;">bu betiği yükleyin</a>. Sorgula'ya bastığınızda numara kutuya yazılır, imleç güvenlik kodu kutusuna gelir.</div>
+    <div style="font-size:12px;color:var(--text-secondary);line-height:1.6;margin-bottom:12px;padding:9px 12px;border:1px dashed var(--border);border-radius:9px;">⚡ <b>Numarayı tek tıkla yazdırın (eklenti gerekmez):</b> yandaki düğmeyi fareyle tutup tarayıcının <b>yer imleri çubuğuna sürükleyin</b> (çubuk görünmüyorsa Ctrl+Shift+B) → <a id="beykap-yerimi" href="#" onclick="event.preventDefault();alert('Bu düğmeye burada tıklamayın — fareyle tutup yer imleri çubuğuna sürükleyin.');" style="display:inline-block;padding:3px 10px;border-radius:7px;background:#2563eb;color:#fff;font-weight:700;text-decoration:none;cursor:grab;">📌 Beyanname Doldur</a><br>Sonra Sorgula'ya basın, açılan Bakanlık sayfasında yer imleri çubuğundaki <b>📌 Beyanname Doldur</b>'a bir kez tıklayın: numara yazılır, imleç güvenlik kodu kutusuna gelir. <span style="color:var(--text-muted);">(Tampermonkey kullananlar için: <a href="beyanname_doldur.user.js" target="_blank" rel="noopener" style="color:#3b82f6;">otomatik betik</a>.)</span></div>
     <input id="beykap-ara" type="text" placeholder="Şasi, firma veya beyanname ara..." oninput="window.beyKapanisListeCiz()" style="width:100%;padding:9px 11px;border-radius:9px;border:1px solid var(--border);background:var(--input-bg);color:var(--text-primary);margin-bottom:10px;">
     <div id="beykap-ozet" style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px;"></div>
     <div id="beykap-liste" style="overflow-x:auto;"></div>
@@ -26819,8 +26819,11 @@ window.renderDeclarationsTable = function() {
     });
     hedef.innerHTML=h+'</tbody></table>';
   };
+  // Yer imi: yalnız Bakanlık sayfasında, adresteki #bn= numarasını kutuya yazar (CAPTCHA'ya dokunmaz)
+  var YERIMI = "javascript:(function(){var i=document.getElementById('txtBeyannameNo');if(!i){alert('Bunu Bakanlık Beyanname Sorgulama sayfasında kullanın.');return;}var m=location.hash.match(/bn=([0-9A-Za-z]{8,18})/);var n=m?m[1]:prompt('Beyanname No:');if(!n)return;i.value=String(n).replace(/\\s+/g,'').toUpperCase();var k=document.getElementById('txtDogrulamaKodu');if(k)k.focus();})();";
   window.beyKapanisListeAc = function(){
     var r=localStorage.getItem('gumruk_role'); if(r && r!=='admin'){ alert('Yetkiniz yok.'); return; }
+    var y=document.getElementById('beykap-yerimi'); if(y) y.setAttribute('href', YERIMI);
     document.getElementById('beykap-ov').style.display='block';
     window.beyKapanisListeCiz();
   };
