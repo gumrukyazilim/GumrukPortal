@@ -3193,6 +3193,7 @@ div[style*="position: relative"] > input {
             <button class="nav-btn admin-only" data-view="kiymetListesi"><i data-lucide="file-search"></i><span>Kıymet Listesi</span></button>
             <button class="nav-btn admin-only" data-view="beyanname"><i data-lucide="file-text"></i><span>Beyanname Özet</span></button>
             <button class="nav-btn admin-only" onclick="window.openAracKayitListesi()" title="Google Drive'daki Araç Kayıt Listesi tablosunu yeni sekmede açar"><i data-lucide="table"></i><span>Araç Kayıt Listesi</span><i data-lucide="external-link" style="width:13px;height:13px;margin-left:auto;opacity:.55;"></i></button>
+            <button class="nav-btn admin-only" onclick="window.beyKapanisListeAc()" title="Açık araçların beyanname numaralarını listeler; Bakanlık sorgu sayfasını açar"><i data-lucide="search-check"></i><span>Beyanname Kapandı mı?</span></button>
             <button class="nav-btn admin-only" onclick="window.tarifeAyarlariAc()" title="Ardiye tarifelerini güncelle (yıl bazlı)"><i data-lucide="settings-2"></i><span>Tarife Ayarları</span></button>
 
             <div class="sidebar-section-label admin-only" style="margin-top:8px;">Araçlar & Bilgi</div>
@@ -4850,7 +4851,7 @@ div[style*="position: relative"] > input {
                         <div id="da-yakit-durum" style="margin-top:6px; min-height:18px;"></div>
                     </div>
                     <div class="input-group" style="margin:0;"><label>Özet Beyan No</label><input type="text" id="da-ozetBeyan"></div>
-                    <div class="input-group" style="margin:0;"><label>Beyanname No</label><input type="text" id="da-beyanname"></div>
+                    <div class="input-group" style="margin:0;"><label style="display:flex;align-items:center;justify-content:space-between;gap:6px;">Beyanname No<button type="button" onclick="window.beyannameDurumSorgula(document.getElementById('da-beyanname').value)" title="Numarayı panoya kopyalar ve Bakanlık Beyanname Durum Sorgulama sayfasını açar (güvenlik kodunu siz girersiniz). Kapalıya çekmeyi siz yaparsınız." style="font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:7px;border:1px solid var(--border);background:transparent;color:var(--text-secondary);cursor:pointer;text-transform:none;letter-spacing:0;">🔎 Kapandı mı?</button></label><input type="text" id="da-beyanname"></div>
                     <div class="input-group" style="margin:0;"><label>IMEİ NUMARASI</label><input type="text" id="da-brut"></div>
                     <div class="input-group" style="margin:0;"><label>Net Ağırlık (kg)</label><input type="text" id="da-net"></div>
                     
@@ -26741,6 +26742,94 @@ window.renderDeclarationsTable = function() {
 
 </script>
 <!-- ⚙ ARDİYE TARİFE AYARLARI — fiyatların tek kaynağı GAS deposu -->
+<div id="beykap-ov" style="display:none;position:fixed;inset:0;z-index:100000;background:rgba(2,6,23,.72);backdrop-filter:blur(4px);overflow-y:auto;padding:18px;" onclick="if(event.target===this)window.beyKapanisListeKapat()">
+  <div style="background:var(--bg-elevated);border:1px solid var(--border);border-radius:18px;max-width:860px;margin:28px auto;padding:22px;box-shadow:0 30px 80px rgba(0,0,0,.6);">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:4px;">
+      <div style="font-size:17px;font-weight:800;color:var(--text-primary);">🔎 Beyanname Kapandı mı?</div>
+      <button type="button" onclick="window.beyKapanisListeKapat()" style="border:1px solid var(--border);background:transparent;color:var(--text-secondary);border-radius:8px;padding:4px 11px;cursor:pointer;font-weight:700;">✕</button>
+    </div>
+    <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.55;margin-bottom:12px;"><b>Sorgula</b> numarayı panoya kopyalar ve Bakanlık sorgu sayfasını yeni sekmede açar: kutuya yapıştırın (Ctrl+V), güvenlik kodunu girin. Kapandıysa <b>Kartı aç</b> ile Durum'u kendiniz <b>Kapalı</b> yapın — portal hiçbir aracı kendiliğinden kapatmaz.</div>
+    <input id="beykap-ara" type="text" placeholder="Şasi, firma veya beyanname ara..." oninput="window.beyKapanisListeCiz()" style="width:100%;padding:9px 11px;border-radius:9px;border:1px solid var(--border);background:var(--input-bg);color:var(--text-primary);margin-bottom:10px;">
+    <div id="beykap-ozet" style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px;"></div>
+    <div id="beykap-liste" style="overflow-x:auto;"></div>
+  </div>
+</div>
+<script>
+(function(){
+  var BEY_URL = 'https://uygulama.gtb.gov.tr/BeyannameSorgulama/';
+  var LS_KEY = 'beyKapanisSonSorgu';
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  function sonSorgular(){ try { return JSON.parse(localStorage.getItem(LS_KEY)||'{}')||{}; } catch(e){ return {}; } }
+  function kopyala(t){
+    try { if(navigator.clipboard && window.isSecureContext){ return navigator.clipboard.writeText(t).then(function(){return true;},function(){return eskiKopya(t);}); } } catch(e){}
+    return Promise.resolve(eskiKopya(t));
+  }
+  function eskiKopya(t){
+    try { var ta=document.createElement('textarea'); ta.value=t; ta.setAttribute('readonly',''); ta.style.position='fixed'; ta.style.opacity='0'; document.body.appendChild(ta); ta.select(); var ok=document.execCommand('copy'); document.body.removeChild(ta); return ok; } catch(e){ return false; }
+  }
+  function bildirim(msg){
+    var el=document.getElementById('beykap-toast');
+    if(!el){ el=document.createElement('div'); el.id='beykap-toast'; el.style.cssText='position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:100001;background:#0f172a;color:#fff;border:1px solid #334155;padding:10px 16px;border-radius:10px;font-size:13px;font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,.4);max-width:92vw;'; document.body.appendChild(el); }
+    el.textContent=msg; el.style.display='block'; clearTimeout(el._t); el._t=setTimeout(function(){ el.style.display='none'; },4000);
+  }
+  // Yalnız kopyalar + Bakanlık sayfasını açar. Hiçbir kaydı değiştirmez.
+  window.beyannameDurumSorgula = function(no){
+    var n = String(no||'').replace(/\s+/g,'').trim();
+    if(!n){ alert('Beyanname numarası boş.'); return; }
+    window.open(BEY_URL,'_blank','noopener');
+    kopyala(n).then(function(ok){
+      bildirim(ok ? ('📋 '+n+' kopyalandı — Bakanlık sayfasında kutuya yapıştırın (Ctrl+V)') : ('Kopyalanamadı, numarayı elle yazın: '+n));
+    });
+    try { var s=sonSorgular(); s[n]=new Date().toISOString(); localStorage.setItem(LS_KEY, JSON.stringify(s)); } catch(e){}
+    if(document.getElementById('beykap-ov') && document.getElementById('beykap-ov').style.display==='block') window.beyKapanisListeCiz();
+  };
+  function acikBeyannameler(){
+    var liste = Array.isArray(window.declarationsData) ? window.declarationsData : [];
+    var kapali = typeof window._analizKapaliMi==='function' ? window._analizKapaliMi : function(d){ return String(d&&d.evrak||'').toLocaleLowerCase('tr').indexOf('kapal')===0; };
+    var out=[];
+    liste.forEach(function(d,i){ if(d && !kapali(d) && String(d.beyanname||'').trim()) out.push({d:d,i:i}); });
+    return out;
+  }
+  function zamanYaz(iso){
+    if(!iso) return '<span style="color:var(--text-muted);">—</span>';
+    var t=new Date(iso); if(isNaN(t)) return '—';
+    var dk=Math.round((Date.now()-t.getTime())/60000);
+    var y = dk<1?'az önce':dk<60?(dk+' dk önce'):dk<1440?(Math.round(dk/60)+' sa önce'):(Math.round(dk/1440)+' gün önce');
+    return esc(y);
+  }
+  window.beyKapanisListeCiz = function(){
+    var hedef=document.getElementById('beykap-liste'); if(!hedef) return;
+    var q=String((document.getElementById('beykap-ara')||{}).value||'').toLocaleLowerCase('tr').trim();
+    var son=sonSorgular();
+    var tum=acikBeyannameler();
+    var rows=tum.filter(function(r){ if(!q) return true; var d=r.d; return [d.sasi,d.firma,d.marka,d.model,d.beyanname].join(' ').toLocaleLowerCase('tr').indexOf(q)>-1; });
+    var bosSay=(Array.isArray(window.declarationsData)?window.declarationsData:[]).filter(function(d){ return d && !(typeof window._analizKapaliMi==='function'&&window._analizKapaliMi(d)) && !String(d.beyanname||'').trim(); }).length;
+    document.getElementById('beykap-ozet').textContent = 'Açık ve beyanname numarası olan: '+tum.length+' araç'+(q?(' · filtre: '+rows.length):'')+(bosSay?(' · numarası girilmemiş açık araç: '+bosSay):'');
+    if(!rows.length){ hedef.innerHTML='<div style="padding:18px;text-align:center;color:var(--text-muted);font-size:13px;">Listelenecek açık beyanname yok.</div>'; return; }
+    var th='padding:8px 9px;text-align:left;font-size:10.5px;letter-spacing:.5px;text-transform:uppercase;color:var(--text-muted);border-bottom:1px solid var(--border);white-space:nowrap;';
+    var td='padding:8px 9px;font-size:12.5px;color:var(--text-primary);border-bottom:1px solid var(--border);vertical-align:middle;';
+    var btn='font-size:11.5px;font-weight:700;padding:5px 10px;border-radius:8px;cursor:pointer;white-space:nowrap;';
+    var h='<table style="width:100%;border-collapse:collapse;"><thead><tr><th style="'+th+'">Şasi</th><th style="'+th+'">Firma</th><th style="'+th+'">Araç</th><th style="'+th+'">Beyanname No</th><th style="'+th+'">Son sorgu</th><th style="'+th+'"></th></tr></thead><tbody>';
+    rows.forEach(function(r){
+      var d=r.d, bn=String(d.beyanname||'').replace(/\s+/g,'');
+      h+='<tr><td style="'+td+'font-family:monospace;">'+esc(d.sasi)+'</td><td style="'+td+'">'+esc(d.firma)+'</td><td style="'+td+'">'+esc([d.marka,d.model].filter(Boolean).join(' '))+'</td><td style="'+td+'font-family:monospace;font-weight:700;">'+esc(bn)+'</td><td style="'+td+'font-size:11.5px;">'+zamanYaz(son[bn])+'</td>'+
+         '<td style="'+td+'text-align:right;line-height:2.2;"><button type="button" data-bn="'+esc(bn)+'" onclick="window.beyannameDurumSorgula(this.getAttribute(\'data-bn\'))" style="'+btn+'border:1px solid #2563eb;background:#2563eb;color:#fff;">🔎 Sorgula</button> '+
+         '<button type="button" onclick="window.beyKapanisKartAc('+r.i+')" style="'+btn+'border:1px solid var(--border);background:transparent;color:var(--text-secondary);">Kartı aç</button></td></tr>';
+    });
+    hedef.innerHTML=h+'</tbody></table>';
+  };
+  window.beyKapanisListeAc = function(){
+    var r=localStorage.getItem('gumruk_role'); if(r && r!=='admin'){ alert('Yetkiniz yok.'); return; }
+    document.getElementById('beykap-ov').style.display='block';
+    window.beyKapanisListeCiz();
+  };
+  window.beyKapanisListeKapat = function(){ document.getElementById('beykap-ov').style.display='none'; };
+  window.beyKapanisKartAc = function(i){
+    window.beyKapanisListeKapat();
+    if(typeof window.openDeclVehicleModal==='function') window.openDeclVehicleModal(i,'decl');
+  };
+})();
+</script>
 <div id="tarife-ov" style="display:none;position:fixed;inset:0;z-index:100000;background:rgba(2,6,23,.72);backdrop-filter:blur(4px);overflow-y:auto;padding:18px;">
   <div style="background:var(--bg-elevated);border:1px solid var(--border);border-radius:18px;max-width:600px;margin:28px auto;padding:24px;box-shadow:0 30px 80px rgba(0,0,0,.6);">
     <div style="font-size:17px;font-weight:800;color:var(--text-primary);margin-bottom:4px;">⚙ Ardiye Tarife Ayarları</div>
