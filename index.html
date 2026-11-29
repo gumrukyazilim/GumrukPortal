@@ -26749,6 +26749,7 @@ window.renderDeclarationsTable = function() {
       <button type="button" onclick="window.beyKapanisListeKapat()" style="border:1px solid var(--border);background:transparent;color:var(--text-secondary);border-radius:8px;padding:4px 11px;cursor:pointer;font-weight:700;">✕</button>
     </div>
     <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.55;margin-bottom:12px;"><b>Sorgula</b> numarayı panoya kopyalar ve Bakanlık sorgu sayfasını yeni sekmede açar: kutuya yapıştırın (Ctrl+V), güvenlik kodunu girin. Kapandıysa <b>Kartı aç</b> ile Durum'u kendiniz <b>Kapalı</b> yapın — portal hiçbir aracı kendiliğinden kapatmaz.</div>
+    <div style="font-size:12px;color:var(--text-secondary);line-height:1.55;margin-bottom:12px;padding:9px 12px;border:1px dashed var(--border);border-radius:9px;">⚡ <b>Numara kendiliğinden yazılsın:</b> tarayıcıya bir kez <a href="https://www.tampermonkey.net/" target="_blank" rel="noopener" style="color:#3b82f6;">Tampermonkey</a> eklentisini kurun, sonra <a href="beyanname_doldur.user.js" target="_blank" rel="noopener" style="color:#3b82f6;font-weight:700;">bu betiği yükleyin</a>. Sorgula'ya bastığınızda numara kutuya yazılır, imleç güvenlik kodu kutusuna gelir.</div>
     <input id="beykap-ara" type="text" placeholder="Şasi, firma veya beyanname ara..." oninput="window.beyKapanisListeCiz()" style="width:100%;padding:9px 11px;border-radius:9px;border:1px solid var(--border);background:var(--input-bg);color:var(--text-primary);margin-bottom:10px;">
     <div id="beykap-ozet" style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px;"></div>
     <div id="beykap-liste" style="overflow-x:auto;"></div>
@@ -26776,7 +26777,7 @@ window.renderDeclarationsTable = function() {
   window.beyannameDurumSorgula = function(no){
     var n = String(no||'').replace(/\s+/g,'').trim();
     if(!n){ alert('Beyanname numarası boş.'); return; }
-    window.open(BEY_URL,'_blank','noopener');
+    window.open(BEY_URL+'#bn='+encodeURIComponent(n),'_blank','noopener');
     kopyala(n).then(function(ok){
       bildirim(ok ? ('📋 '+n+' kopyalandı — Bakanlık sayfasında kutuya yapıştırın (Ctrl+V)') : ('Kopyalanamadı, numarayı elle yazın: '+n));
     });
