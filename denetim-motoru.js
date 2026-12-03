@@ -28,7 +28,7 @@
 })(typeof window !== 'undefined' ? window : this, function () {
   'use strict';
 
-  var SURUM = '2026-11-08-d3';
+  var SURUM = '2026-12-03-d4';
 
   var VARSAYILAN_AYARLAR = {
     // Kontrol hanesi tutmazsa KİLİT olan şasi ilk haneleri (kullanıcı kararı 2026-11-08: K. Amerika 1-5 + Çin L)
@@ -431,6 +431,56 @@
       fabUlke ? 'CoC montaj ülkesi okunamadı; fabrika matrisi kartla uyumlu (' + fabUlke + ')' : 'CoC montaj ülkesi okunamadı', degerler);
   }
 
+  // ── GTİP ↔ TSE yakıt türü (kullanıcı kuralı 2026-12-03) ──────────────────
+  // 8703.40/.60 (benzin hibrit / plug-in) ve 8703.50/.70 (dizel hibrit / plug-in) → "Hibrit"
+  // (TSE/APM listesinde "Dizel Hibrit" yok; gümrük talimatı: bütün hibritler "Hibrit"), 8703.80 → "Elektrikli".
+  // CoC tek başına "Benzin"/"Dizel" yazsa bile GTİP hibritse yakıt Hibrit'e KİLİTLENİR.
+  // 8703.21-.24 benzin, .31-.33 dizel: yalnız çelişki denetlenir, otomatik değiştirilmez.
+  function gtipAlt(gtip) { return String(gtip == null ? '' : gtip).replace(/[^0-9]/g, '').slice(0, 6); }
+  function gtipYakitBeklenen(gtip) {
+    var g = gtipAlt(gtip);
+    if (g.length < 6 || g.slice(0, 4) !== '8703') return null;
+    var a = g.slice(4, 6);
+    if (a === '40' || a === '60') return { aile: 'HIBRIT', kilit: 'Hibrit', aciklama: 'benzin' + (a === '60' ? ' plug-in' : '') + ' hibrit' };
+    if (a === '50' || a === '70') return { aile: 'HIBRIT', kilit: 'Hibrit', aciklama: 'dizel' + (a === '70' ? ' plug-in' : '') + ' hibrit' };
+    if (a === '80') return { aile: 'ELEKTRIK', kilit: 'Elektrikli', aciklama: 'yalnız elektrikli' };
+    if (/^2[1-4]$/.test(a)) return { aile: 'BENZIN', kilit: '', aciklama: 'benzinli' };
+    if (/^3[1-3]$/.test(a)) return { aile: 'DIZEL', kilit: '', aciklama: 'dizel' };
+    return null;
+  }
+  function yakitAilesi(yakit) {
+    var s = String(yakit == null ? '' : yakit).toLocaleUpperCase('tr').replace(/İ/g, 'I').trim();
+    if (!s) return '';
+    if (/HIBRIT|HYBRID|\+\s*ELEKTR/.test(s)) return 'HIBRIT'; // eski "Dizel+Elektrikli" kayıtları hibrittir
+    if (/ELEKTR|ELECTRIC/.test(s)) return 'ELEKTRIK';
+    if (/DIZEL|DIESEL/.test(s)) return 'DIZEL';
+    if (/BENZIN|PETROL|GASOLINE/.test(s)) return 'BENZIN';
+    return '?';
+  }
+  // {celiski:bool, beklenen, mesaj, kilit} — GTİP ya da yakıt boşsa / GTİP tanınmazsa null
+  function gtipYakitDenetle(gtip, yakit) {
+    var b = gtipYakitBeklenen(gtip);
+    if (!b) return null;
+    var aile = yakitAilesi(yakit);
+    var kod = gtipAlt(gtip).replace(/^(\d{4})(\d{2})$/, '$1.$2');
+    if (!aile) return { celiski: false, bos: true, beklenen: b, kilit: b.kilit, mesaj: '' };
+    if (aile === b.aile) return { celiski: false, beklenen: b, kilit: b.kilit, mesaj: '' };
+    return { celiski: true, beklenen: b, kilit: b.kilit,
+      mesaj: 'GTİP ' + kod + ' (' + b.aciklama + ') ile Yakıt Türü "' + yakit + '" çelişiyor' +
+        (b.kilit ? ' — yakıt türü "' + b.kilit + '" olmalı.' : ' — GTİP ya da yakıt türü yanlış.') };
+  }
+  function R_gtipYakit(girdi) {
+    var a = girdi.arac || {};
+    var gtip = deger(a.gtip), yakit = deger(a.yakit);
+    var degerler = [{ kaynak: 'GTİP', deger: bos(gtip) ? '' : String(gtip) }, { kaynak: 'TSE Yakıt Türü', deger: bos(yakit) ? '' : String(yakit) }];
+    var B = 'GTİP ↔ Yakıt Türü';
+    var d = gtipYakitDenetle(gtip, yakit);
+    if (!d) return sonuc('GTIP_YAKIT', B, 'UYGULANMAZ', '', bos(gtip) ? 'GTİP yok' : 'Bu GTİP için yakıt kuralı yok', degerler);
+    if (d.bos) return sonuc('GTIP_YAKIT', B, 'DOGRULANAMADI', '', 'TSE şablonunda yakıt türü yok' + (d.kilit ? ' (GTİP gereği "' + d.kilit + '" olmalı)' : ''), degerler);
+    if (d.celiski) return sonuc('GTIP_YAKIT', B, 'KALDI', 'KRITIK', d.mesaj, degerler);
+    return sonuc('GTIP_YAKIT', B, 'GECTI', '', 'Yakıt türü GTİP ile uyumlu', degerler);
+  }
+
   // Belge birden çok aracı kapsıyorsa (ordino "2-ADET", CMR "3x PKW") araç bazında eşitlik aranmaz
   function cokAracli(girdi, belge) {
     var b = girdi[belge];
@@ -495,7 +545,8 @@
     var cmr = {};
     Object.keys(ea.cmr || {}).forEach(function (k) { cmr[k] = ea.cmr[k]; });
     return {
-      arac: { sasi: arac.sasi || '', mensei: mensei !== undefined ? mensei : (arac.mensei || ''), model: arac.model || '', marka: arac.marka || '' },
+      arac: { sasi: arac.sasi || '', mensei: mensei !== undefined ? mensei : (arac.mensei || ''), model: arac.model || '', marka: arac.marka || '',
+        gtip: arac.gtip || (arac.tseSablon || {})['tse-gtipNo'] || '', yakit: (arac.tseSablon || {})['tse-yakitTuru'] || '' },
       fatura: ea.fatura || {}, atr: ea.atr || {}, cmr: cmr, ozet: ozet, ordino: ea.ordino || {},
       coc: ea.coc || {}, ulm: ea.ulm || {}
     };
@@ -567,7 +618,8 @@
       R_mense(girdi, ayar, bag),
       R_kapAdedi(girdi),
       R_brut(girdi, ayar),
-      R_cmrCoc(girdi, ayar)
+      R_cmrCoc(girdi, ayar),
+      R_gtipYakit(girdi)
     ];
     var say = { KRITIK: 0, UYARI: 0, BILGI: 0, DOGRULANAMADI: 0, GECTI: 0 };
     sonuclar.forEach(function (s) {
@@ -651,7 +703,7 @@
           satir.mesaj = s.mesaj + ' — OCR önerisi kabul edilince çelişki kalmıyor';
         } else {
           satir.renk = 'kirmizi'; satir.kategori = 'KRITIK_CELISKI';
-          satir.etiket = KIMLIK_KURALLARI[s.id] ? 'ŞASİ HATASI' : 'EVRAK KIYAS ÇELİŞKİSİ';
+          satir.etiket = KIMLIK_KURALLARI[s.id] ? 'ŞASİ HATASI' : (s.id === 'GTIP_YAKIT' ? 'GTİP–YAKIT ÇELİŞKİSİ' : 'EVRAK KIYAS ÇELİŞKİSİ');
           satir.mesaj = d.mesaj; satir.degerler = d.degerler; satir.parmakIzi = d.parmakIzi;
           if (oneriler.length && d.mesaj !== s.mesaj) satir.not = 'OCR düzeltmesinden sonra kalan fark gösteriliyor';
         }
@@ -725,6 +777,8 @@
     VARSAYILAN_AYARLAR: VARSAYILAN_AYARLAR,
     denetle: denetle,
     girdiOlustur: girdiOlustur,
+    gtipYakitBeklenen: gtipYakitBeklenen,
+    gtipYakitDenetle: gtipYakitDenetle,
     panelHazirla: panelHazirla,
     panelKilit: panelKilit,
     ocrDuzelt: ocrDuzelt,

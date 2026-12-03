@@ -15793,9 +15793,16 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
       {marka:'MERCEDES-BENZ',wmi:['4JG','55S'],tumu:['AMERİKA','Tuscaloosa','GLE|GLS']},
       {marka:'MERCEDES-BENZ',wmi:['WDB','WDC','WDD','W1K','W1N'],kodlar:{
         X:['AVUSTURYA','Graz (Magna Steyr)','G '],'4':['AMERİKA','Tuscaloosa','GLE|GLS'],
-        A:['ALMANYA','Sindelfingen',''],R:['ALMANYA','Rastatt','']},
+        A:['ALMANYA','Sindelfingen',''],R:['ALMANYA','Rastatt',''],
+        // 2026-12-03 kullanıcı tablosu: B-J Almanya, K/L/M East London (G. Afrika), 1-3 ABD
+        B:['ALMANYA','Almanya',''],C:['ALMANYA','Almanya',''],D:['ALMANYA','Almanya',''],E:['ALMANYA','Almanya',''],
+        G:['ALMANYA','Almanya',''],H:['ALMANYA','Almanya',''],J:['ALMANYA','Almanya',''],
+        K:['GÜNEY AFRİKA','East London','C-KLASSE|C '],L:['GÜNEY AFRİKA','East London','C-KLASSE|C '],M:['GÜNEY AFRİKA','East London','C-KLASSE|C '],
+        '1':['AMERİKA','ABD',''],'2':['AMERİKA','ABD',''],'3':['AMERİKA','ABD','']},
         // F hem Bremen (Almanya) hem Kecskemét (Macaristan) olarak bildirildi: kesin değil, sorulur.
-        belirsiz:{F:'Bremen (Almanya) ya da Kecskemét (Macaristan)'}},
+        // T-W: kullanıcı tablosunda "Macaristan / Avusturya" — tek ülkeye indirgenemez, sorulur.
+        belirsiz:{F:'Bremen (Almanya) ya da Kecskemét (Macaristan)',T:'Macaristan ya da Avusturya',U:'Macaristan ya da Avusturya',
+          V:'Macaristan ya da Avusturya',W:'Macaristan ya da Avusturya'}},
       {marka:'VOLKSWAGEN',wmi:['WVW','WVG'],kodlar:{
         D:['SLOVAKYA','Bratislava','TOUAREG'],W:['ALMANYA','Wolfsburg',''],E:['ALMANYA','Emden',''],P:['ALMANYA','Zwickau','']}}
     ];
@@ -15823,7 +15830,7 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
     // TSE adı → gümrük kodlu ad (beyanname kartı gümrük biçimini kullanır).
     window.MENSE_GUMRUK_KODU = { 'ALMANYA':'004 — ALMANYA', 'SLOVAKYA':'063 — SLOVAKYA', 'İNGİLTERE':'006 — BİRLEŞİK KRALLIK',
         'AVUSTURYA':'038 — AVUSTURYA', 'MEKSİKA':'412 — MEKSİKA', 'MACARİSTAN':'064 — MACARİSTAN', 'BELÇİKA':'017 — BELÇİKA',
-        'AMERİKA':'400 — AMERİKA BİRLEŞİK DEVLETLERİ' };
+        'AMERİKA':'400 — AMERİKA BİRLEŞİK DEVLETLERİ', 'GÜNEY AFRİKA':'388 — GÜNEY AFRİKA CUMHURİYETİ' };
     // Yeşil menşe rozeti (kesin) ya da kırmızı "seçin" uyarısı; marka matriste yoksa boş.
     window.menseRozetHtml = function(vin, model, girilen) {
         let fb = window.menseFabrikaCoz(vin, model);
@@ -19789,13 +19796,14 @@ window._tseSmartFill = (function() {
         if (vin.length < 3) return null;
         var result = {};
         var wmi = vin.substring(0,3);
-        if (WMI[wmi]) {
-            result.marka = WMI[wmi][0];
-            result.uretildigiUlke = WMI[wmi][1];
-        }
+        // Üretim ülkesi: ilk 3 hane (WMI) markanın MERKEZİNİ gösterir, montaj yerini değil.
+        // Sıra: (belgeler — form/kayıt zaten doluysa dokunulmaz) → 11. hane fabrika matrisi →
+        // marka matriste yoksa en son WMI tahmini (ulkeTahmini=true, alanda uyarı gösterilir).
+        if (WMI[wmi]) result.marka = WMI[wmi][0];
         var fb = window.menseFabrikaCoz && window.menseFabrikaCoz(vin);
         if (fb && fb.ulke) { result.uretildigiUlke = fb.ulke; result.menseAciklama = fb.aciklama; }
-        else if (fb && fb.belirsiz) delete result.uretildigiUlke;
+        else if (fb && fb.belirsiz) result.menseBelirsiz = fb.neden;
+        else if (WMI[wmi] && WMI[wmi][1]) { result.uretildigiUlke = WMI[wmi][1]; result.ulkeTahmini = true; }
         if (vin.length >= 10) {
             var yc = vin.charAt(9);
             // Yeni döngü tercih edilir (içeri giren araç genelde son 10-15 yıl içinde)
@@ -19930,7 +19938,18 @@ window._tseSmartFill = (function() {
         var doldurulan = [];
         var bilgiler = [];
         if (d.marka && setIfEmpty('tse-marka', d.marka)) doldurulan.push('Marka');
-        if (d.uretildigiUlke && setIfEmpty('tse-uretildigiUlke', d.uretildigiUlke)) doldurulan.push('Üretildiği Ülke');
+        if (d.uretildigiUlke && setIfEmpty('tse-uretildigiUlke', d.uretildigiUlke, d.ulkeTahmini ? 'wmiTahmin' : 'fabrika11')) doldurulan.push('Üretildiği Ülke');
+        var ulkeEl = document.getElementById('tse-uretildigiUlke');
+        var ulkeDeger = ulkeEl ? (ulkeEl.value || '').trim() : '';
+        if (ulkeEl && ulkeEl.dataset.smartFillSource === 'wmiTahmin' && ulkeDeger)
+            alanNotu('tse-uretildigiUlke', '⚠️ Tahmini değer, 11. haneyi kontrol edin (şasinin ilk 3 hanesi markanın merkezini gösterir, üretim yerini değil).', 'uyari');
+        else if (d.menseBelirsiz && !ulkeDeger)
+            alanNotu('tse-uretildigiUlke', '⚠️ Üretim ülkesi belirlenemedi: ' + d.menseBelirsiz + '. CoC 0.8 montaj adresinden seçin.', 'uyari');
+        else if (d.menseAciklama && ulkeDeger && ulkeDeger === d.uretildigiUlke)
+            alanNotu('tse-uretildigiUlke', '✓ ' + d.menseAciklama, 'ok');
+        else if (d.menseAciklama && ulkeDeger && d.uretildigiUlke && ulkeDeger !== d.uretildigiUlke)
+            alanNotu('tse-uretildigiUlke', '⚠️ Girilen ülke (' + ulkeDeger + ') şasi fabrika koduyla uyuşmuyor: ' + d.uretildigiUlke + ' (' + d.menseAciklama + '). Belgeyle kontrol edin.', 'uyari');
+        else alanNotu('tse-uretildigiUlke', '');
         // İmal yılı: tahmin doğru ama gün/ay değişir — auto-fill yapmıyoruz
         if (d.imalYili) {
             var imalEl = document.getElementById('tse-imalTarihi');
@@ -19954,7 +19973,51 @@ window._tseSmartFill = (function() {
         if (d.aracCinsi && setIfEmpty('tse-aracCinsi', d.aracCinsi)) doldurulan.push('Araç Cinsi');
         if (d.kategori && setIfEmpty('tse-kategori', d.kategori)) doldurulan.push('Kategori');
         if (doldurulan.length) gosterIpucu('📑 GTIP → ' + doldurulan.join(', ') + ' otomatik dolduruldu');
+        gtipYakitKontrol(true);
     }
+
+    // Alanın altına kalıcı not (kırmızı = çelişki, turuncu = tahmin/uyarı, yeşil = doğrulandı). Boş metin → kaldır.
+    function alanNotu(id, metin, tur) {
+        var el = document.getElementById(id);
+        if (!el) return;
+        var grup = el.closest ? el.closest('.input-group') : null;
+        var notId = id + '-not';
+        var not = document.getElementById(notId);
+        if (!metin) { if (not) not.remove(); if (tur !== 'koru') el.style.borderColor = ''; return; }
+        if (!not) {
+            not = document.createElement('div');
+            not.id = notId;
+            not.className = 'tse-alan-notu';
+            (grup || el.parentNode).appendChild(not);
+        }
+        var renk = tur === 'hata' ? '#dc2626' : (tur === 'ok' ? 'var(--success, #10b981)' : '#d97706');
+        not.style.cssText = 'font-size:11px;line-height:1.35;margin-top:3px;font-weight:' + (tur === 'hata' ? '700' : '500') + ';color:' + renk + ';';
+        not.textContent = metin;
+        el.style.borderColor = tur === 'hata' ? '#dc2626' : '';
+    }
+
+    // GTİP ↔ Yakıt Türü (ortak kural: DenetimMotoru.gtipYakitDenetle). zorla=true → hibrit/elektrik GTİP'te
+    // yakıt türünü beklenen değere KİLİTLE (CoC "Benzin" dese bile). zorla=false → yalnız denetle ve uyar.
+    function gtipYakitKontrol(zorla) {
+        var DM = window.DenetimMotoru;
+        var gEl = document.getElementById('tse-gtipNo'), yEl = document.getElementById('tse-yakitTuru');
+        if (!DM || !DM.gtipYakitDenetle || !gEl || !yEl) return null;
+        var d = DM.gtipYakitDenetle(gEl.value, yEl.value);
+        var kilitlendi = false;
+        if (d && d.kilit && zorla && (d.bos || d.celiski)) {
+            var onceki = yEl.value;
+            window._tseFormaYaz(yEl, d.kilit);
+            yEl.dispatchEvent(new Event('change', { bubbles: true }));
+            kilitlendi = true;
+            d = DM.gtipYakitDenetle(gEl.value, yEl.value);
+            if (onceki) gosterIpucu('⛽ GTİP ' + String(gEl.value).trim() + ' → Yakıt Türü "' + d.kilit + '" yapıldı (önceki: ' + onceki + ')');
+        }
+        if (d && d.celiski) alanNotu('tse-yakitTuru', '⛔ ' + d.mesaj, 'hata');
+        else if (d && d.kilit && !d.bos) alanNotu('tse-yakitTuru', '🔒 GTİP gereği "' + d.kilit + '"' + (kilitlendi ? ' seçildi' : ''), 'ok');
+        else alanNotu('tse-yakitTuru', '');
+        return d;
+    }
+    window._tseGtipYakitKontrol = gtipYakitKontrol;
 
     // Tip Onay No değiştiğinde geçmiş veriden öner
     function onTipOnayChange() {
@@ -20062,6 +20125,14 @@ window._tseSmartFill = (function() {
         if (gtipEl) gtipEl.addEventListener('change', onGtipChange);
         if (toEl)   toEl.addEventListener('input', debounce(onTipOnayChange, 300));
         if (toEl)   toEl.addEventListener('change', onTipOnayChange);
+        var yakitEl = document.getElementById('tse-yakitTuru');
+        if (yakitEl) yakitEl.addEventListener('change', function() { gtipYakitKontrol(false); });
+        var ulkeEl = document.getElementById('tse-uretildigiUlke');
+        if (ulkeEl) ulkeEl.addEventListener('change', function(e) {
+            if (!e.isTrusted) return;            // yalnız kullanıcının kendi seçimi notu kaldırır
+            delete ulkeEl.dataset.smartFillSource;
+            alanNotu('tse-uretildigiUlke', '');
+        });
         modal._smartFillAttached = true;
     }
 
@@ -20089,6 +20160,8 @@ window._tseSmartFill = (function() {
         analyze: analyzePrefilledFields,
         decodeVin: decodeVin,
         decodeGtip: decodeGtip,
+        gtipYakitKontrol: gtipYakitKontrol,
+        alanNotu: alanNotu,
         findTipOnayMatches: findTipOnayMatches,
         _applyVaryant: _applyVaryant
     };
@@ -21411,6 +21484,15 @@ window.tseSablonKaydet = function() {
 
     var st = document.getElementById('tse-sablon-status');
     if (st) { st.style.display = 'none'; st.innerHTML = ''; }
+
+    // 0. KONTROL: GTİP ↔ YAKIT TÜRÜ çelişkisi varken XLS üretilmez (kullanıcı düzeltir)
+    var gy = typeof window._tseGtipYakitKontrol === 'function' ? window._tseGtipYakitKontrol(false) : null;
+    if (gy && gy.celiski) {
+        alert('⛔ GTİP – YAKIT TÜRÜ ÇELİŞKİSİ\n\n' + gy.mesaj + '\n\nYakıt Türü alanını (ya da GTİP\'i) düzeltip tekrar kaydedin.');
+        var yEl = document.getElementById('tse-yakitTuru');
+        if (yEl) { try { yEl.focus(); } catch(e) {} }
+        return;
+    }
 
     // 1. KONTROL: HERHANGİ BİR BÖLÜMÜN BOŞ KALMA KONTROLÜ
     var alanlar = [
@@ -30867,7 +30949,7 @@ window._gunlukOtoYedek = function() {
 
 </script>
 <script src="tse-baglanti.js"></script>
-<script src="denetim-motoru.js?v=2026-11-08-d3"></script>
+<script src="denetim-motoru.js?v=2026-12-03-d4"></script>
 <script src="evrak-cikarici.js?v=2026-11-08-c2"></script>
 </body>
 </html>
