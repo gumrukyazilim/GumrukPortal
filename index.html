@@ -8490,12 +8490,18 @@ window.gelecekOneriIncele = function(anahtar) {
     let yaz = function(id, v) { let el = document.getElementById(id); if(el && v != null && v !== '') el.value = v; };
     yaz('gm-firma', d.firma); yaz('gm-marka', d.marka); yaz('gm-model', d.model); yaz('gm-yil', d.yil);
     yaz('gm-sasi', d.sasi); yaz('gm-cikisUlke', d.cikisUlke); yaz('gm-gonderici', d.gonderici);
+    yaz('gm-renk', d.renk); yaz('gm-gtip', d.gtip);
+    if(d.tahminiGelis) yaz('gm-tahminiGelis', window.trToIso ? window.trToIso(d.tahminiGelis) : d.tahminiGelis);
     if(d.fatura) yaz('gm-fatura', String(d.fatura).replace('.', ','));
     yaz('gm-durum', 'YOLDA');
     yaz('gm-not', '🤖 Evrak ajanı önerisi' + (d.neden ? ' — ' + d.neden : ''));
     // Drive klasörü (varsa) kayda bağlanır: mevcut "bekleyen paket" yolu Kaydet'te evrakLink'i ekler.
+    // Drive klasörü + CoC'den okunan TSE şablonu Kaydet'te kayda eklenir ("bekleyen paket" yolu).
     let S = window.sasiAnahtar(d.sasi);
-    if(S && d.evrakLink) window._gelecekBekleyenPaket = { sasi: S, evrakLink: d.evrakLink };
+    if(S && (d.evrakLink || d.tseSablon)) {
+        window._gelecekBekleyenPaket = { sasi: S };
+        ['evrakLink', 'tseSablon', 'gondericiEori', 'ihracatEsyaKodu'].forEach(function(k) { if(d[k]) window._gelecekBekleyenPaket[k] = d[k]; });
+    }
 };
 window.gelecekOneriReddet = async function(anahtar) {
     let d = (window.gelecekOneriler || {})[anahtar];
@@ -8696,7 +8702,7 @@ window.saveGelecekEntry = async function() {
     // Kaydetmeden önce üretilmiş 4'lü paket varsa (aynı şasi) bağlantılarını araca ekle
     let bekPaket = window._gelecekBekleyenPaket;
     if(bekPaket && entry.sasi && window.sasiAnahtar && bekPaket.sasi === window.sasiAnahtar(entry.sasi)) {
-        ['evrakLink','tsePaket','tseEgzozPdfUrl','hibritSinifi','yakitTahrik'].forEach(function(k){ if(bekPaket[k]) entry[k] = bekPaket[k]; });
+        ['evrakLink','tsePaket','tseEgzozPdfUrl','hibritSinifi','yakitTahrik','tseSablon','gondericiEori','ihracatEsyaKodu'].forEach(function(k){ if(bekPaket[k]) entry[k] = bekPaket[k]; });
         window._gelecekBekleyenPaket = null;
     }
 
@@ -20481,6 +20487,13 @@ window.tseSablonFormYukle = function() {
         var kayit = null;
         if (key) {
             kayit = JSON.parse(localStorage.getItem(key) || 'null');
+        }
+        // Gelecek Araç akışı: bu cihazda önbellek yoksa aracın KENDİ kaydındaki şablon kullanılır
+        // (evrak ajanı CoC'den doldurur; başka cihazda girilmiş olabilir). Yalnız aynı şasi.
+        if (!kayit && window._tseActiveSasi) {
+            var S = window.sasiAnahtar ? window.sasiAnahtar(window._tseActiveSasi) : String(window._tseActiveSasi).toUpperCase();
+            var arac = (window.gelecekData || []).find(function(d) { return d && window.sasiAnahtar(d.sasi) === S; });
+            if (arac && arac.tseSablon && typeof arac.tseSablon === 'object') kayit = arac.tseSablon;
         }
         // ★ Bu aracın kendi kaydı yoksa GLOBAL kayıt UYGULANMAZ
         // (çünkü o, başka aracın verisi olabilir). Form temiz kalır.
