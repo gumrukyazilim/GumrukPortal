@@ -20488,24 +20488,54 @@ window.tseSablonFormYukle = function() {
         if (key) {
             kayit = JSON.parse(localStorage.getItem(key) || 'null');
         }
-        // Gelecek Araç akışı: bu cihazda önbellek yoksa aracın KENDİ kaydındaki şablon kullanılır
-        // (evrak ajanı CoC'den doldurur; başka cihazda girilmiş olabilir). Yalnız aynı şasi.
-        if (!kayit && window._tseActiveSasi) {
+        // Gelecek Araç akışı: aracın KENDİ kaydındaki şablon (evrak ajanı CoC'den doldurur; başka
+        // cihazda girilmiş olabilir). Yalnız aynı şasi. Önbellek varsa ÖNCELİKLİ, kayıt yalnız
+        // önbellekte BOŞ kalan alanları tamamlar (modal bir kez açılınca boş önbellek oluşuyordu).
+        var kayitSablon = null;
+        if (window._tseActiveSasi) {
             var S = window.sasiAnahtar ? window.sasiAnahtar(window._tseActiveSasi) : String(window._tseActiveSasi).toUpperCase();
             var arac = (window.gelecekData || []).find(function(d) { return d && window.sasiAnahtar(d.sasi) === S; });
-            if (arac && arac.tseSablon && typeof arac.tseSablon === 'object') kayit = arac.tseSablon;
+            if (arac && arac.tseSablon && typeof arac.tseSablon === 'object') kayitSablon = arac.tseSablon;
         }
         // ★ Bu aracın kendi kaydı yoksa GLOBAL kayıt UYGULANMAZ
         // (çünkü o, başka aracın verisi olabilir). Form temiz kalır.
-        if (!kayit) return false;
+        if (!kayit && !kayitSablon) return false;
+        var yuklendi = false;
         window._TSE_ALANLAR.forEach(function(id) {
             var el = document.getElementById(id);
-            if (!el || kayit[id] === undefined) return;
+            if (!el) return;
+            var v = kayit ? kayit[id] : undefined;
+            if ((v === undefined || v === null || String(v).trim() === '') && kayitSablon) v = kayitSablon[id];
+            if (v === undefined || v === null || String(v).trim() === '') return;
             // Eski kayıtlarda GTİP "kod - açıklama", ülke "004 — ALMANYA" olarak saklanmış olabilir
-            el.value = window._tseAlanDegeri(id, kayit[id]);
+            window._tseFormaYaz(el, window._tseAlanDegeri(id, v));
+            yuklendi = true;
         });
-        return true;
+        return yuklendi;
     } catch(e) { return false; }
+};
+
+// Forma değer yaz: tarih alanı → YYYY-MM-DD (GG.AA.YYYY de kabul), select → seçenekle birebir
+// (büyük/küçük harf duyarsız) eşleşme; eşleşme yoksa select boş bırakılmaz, değer aynen denenir.
+window._tseTarihIso = function(v) {
+    var s = String(v == null ? '' : v).trim();
+    var m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (m) return m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
+    m = s.match(/^(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{4})$/);
+    if (m) return m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+    return s;
+};
+window._tseFormaYaz = function(el, deger) {
+    var s = String(deger == null ? '' : deger).trim();
+    if (el.type === 'date') { el.value = window._tseTarihIso(s); return; }
+    if (el.tagName === 'SELECT' && el.options) {
+        var hedef = s.toLocaleUpperCase('tr');
+        for (var i = 0; i < el.options.length; i++) {
+            var o = el.options[i].value;
+            if (o && o.toLocaleUpperCase('tr') === hedef) { el.value = o; return; }
+        }
+    }
+    el.value = s;
 };
 
 window.openTseSablonModal = function() {
