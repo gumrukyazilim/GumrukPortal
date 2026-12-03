@@ -15804,7 +15804,10 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         belirsiz:{F:'Bremen (Almanya) ya da Kecskemét (Macaristan)',T:'Macaristan ya da Avusturya',U:'Macaristan ya da Avusturya',
           V:'Macaristan ya da Avusturya',W:'Macaristan ya da Avusturya'}},
       {marka:'VOLKSWAGEN',wmi:['WVW','WVG'],kodlar:{
-        D:['SLOVAKYA','Bratislava','TOUAREG'],W:['ALMANYA','Wolfsburg',''],E:['ALMANYA','Emden',''],P:['ALMANYA','Zwickau','']}}
+        D:['SLOVAKYA','Bratislava','TOUAREG'],W:['ALMANYA','Wolfsburg',''],E:['ALMANYA','Emden',''],P:['ALMANYA','Zwickau','']}},
+      // Tek ülkede üreten markalar (kullanıcı kararı 2026-12-03): WMI kesin, turuncu tahmin uyarısı çıkmaz
+      {marka:'FERRARI',wmi:['ZFF'],tumu:['İTALYA','Maranello','']},
+      {marka:'LAMBORGHINI',wmi:['ZHW'],tumu:['İTALYA','Sant’Agata Bolognese','']}
     ];
     window.menseFabrikaCoz = function(vin, model) {
         const TP3_MENSE_FABRIKA = window.MENSE_FABRIKA;
@@ -15830,7 +15833,7 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
     // TSE adı → gümrük kodlu ad (beyanname kartı gümrük biçimini kullanır).
     window.MENSE_GUMRUK_KODU = { 'ALMANYA':'004 — ALMANYA', 'SLOVAKYA':'063 — SLOVAKYA', 'İNGİLTERE':'006 — BİRLEŞİK KRALLIK',
         'AVUSTURYA':'038 — AVUSTURYA', 'MEKSİKA':'412 — MEKSİKA', 'MACARİSTAN':'064 — MACARİSTAN', 'BELÇİKA':'017 — BELÇİKA',
-        'AMERİKA':'400 — AMERİKA BİRLEŞİK DEVLETLERİ', 'GÜNEY AFRİKA':'388 — GÜNEY AFRİKA CUMHURİYETİ' };
+        'AMERİKA':'400 — AMERİKA BİRLEŞİK DEVLETLERİ', 'GÜNEY AFRİKA':'388 — GÜNEY AFRİKA CUMHURİYETİ', 'İTALYA':'005 — İTALYA' };
     // Yeşil menşe rozeti (kesin) ya da kırmızı "seçin" uyarısı; marka matriste yoksa boş.
     window.menseRozetHtml = function(vin, model, girilen) {
         let fb = window.menseFabrikaCoz(vin, model);
