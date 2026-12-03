@@ -160,6 +160,35 @@
             var sil = window.gelecekSilinen || {};
             return liste.filter(function(d){ return d && !(d.sasi && sil[window.sasiAnahtar(d.sasi)]); });
         };
+        // GELECEK DÜZENLEME KİMLİĞİ: modal açıkken bot/evrak ajanı/başka cihaz listeye kayıt
+        // ekleyip silebilir; canlı dinleyici diziyi yeniler ve açılıştaki sıra numarası kayar.
+        // Bu yüzden düzenlenen kayıt şasiyle (şasi yoksa sıralı içerik imzasıyla) hatırlanır
+        // ve kaydederken GÜNCEL listede yeniden bulunur — başka aracın üzerine yazılmaz.
+        window._kararliJson = function(x){
+            if(x === null || typeof x !== 'object') return JSON.stringify(x);
+            if(Array.isArray(x)) return '[' + x.map(window._kararliJson).join(',') + ']';
+            return '{' + Object.keys(x).sort().filter(function(k){ return x[k] !== undefined && x[k] !== null; })
+                .map(function(k){ return JSON.stringify(k) + ':' + window._kararliJson(x[k]); }).join(',') + '}';
+        };
+        window.gelecekKayitAnahtari = function(d){
+            if(!d) return null;
+            var S = window.sasiAnahtar(d.sasi);
+            return S ? { sasi: S } : { imza: window._kararliJson(d) };
+        };
+        window.gelecekKayitBul = function(anahtar){
+            var liste = window.gelecekData || [];
+            if(!anahtar) return -1;
+            for(var i = 0; i < liste.length; i++){
+                var d = liste[i]; if(!d) continue;
+                if(anahtar.sasi ? window.sasiAnahtar(d.sasi) === anahtar.sasi : window._kararliJson(d) === anahtar.imza) return i;
+            }
+            return -1;
+        };
+        // Düzenlenen kaydın GÜNCEL sıra numarası (-1: yeni kayıt ya da kayıt artık listede yok).
+        window.gelecekEditIndeksi = function(){
+            if(window._gelecekEditAnahtar) return window.gelecekKayitBul(window._gelecekEditAnahtar);
+            return typeof window._gelecekEditIdx === 'number' ? window._gelecekEditIdx : -1;
+        };
         window.declarationsData = [];
         window.firmData = {};
         window.firmMeta = {};
@@ -8392,11 +8421,14 @@ window.renderGelecekTable = function() {
 
 window.gelecekAracEkle = function() {
     window._gelecekEditIdx = -1;
+    window._gelecekEditAnahtar = null;
     window.openGelecekModal();
 };
 
 window.gelecekAracDuzenle = function(idx) {
     window._gelecekEditIdx = idx;
+    // Sıra numarası değil kaydın kimliği hatırlanır (bkz. gelecekEditIndeksi).
+    window._gelecekEditAnahtar = window.gelecekKayitAnahtari((window.gelecekData || [])[idx]);
     window.openGelecekModal();
 };
 
@@ -8466,7 +8498,7 @@ window.openGelecekModal = function() {
         firmaDatalist.innerHTML = window.getActiveFirmNames().map(name => '<option value="'+esc(name)+'"></option>').join('');
     }
 
-    let idx = window._gelecekEditIdx;
+    let idx = window.gelecekEditIndeksi();
     if(idx >= 0 && window.gelecekData[idx]) {
         let d = window.gelecekData[idx];
         document.getElementById('gelecek-modal-title').innerText = 'Gelecek Araç Düzenle';
@@ -8530,7 +8562,31 @@ window.saveGelecekEntry = async function() {
         not: val('gm-not'),
         eklenmeTarihi: window.formatTRDate(new Date())
     };
-    
+
+    // KAYIT HEDEFİ: modal açıkken bot/evrak ajanı/başka cihaz listeyi değiştirmiş olabilir.
+    // Düzenlenen kayıt sıra numarasıyla değil kimliğiyle (şasi) GÜNCEL listede bulunur;
+    // aynı şasi listede zaten varsa ikinci (mükerrer) kayıt açılmaz.
+    let hedefBul = function() {
+        let i = window.gelecekEditIndeksi();
+        return (i >= 0 && window.gelecekData[i]) ? i : -1;
+    };
+    let ayniSasiBul = function() {
+        let S = window.sasiAnahtar(entry.sasi);
+        return S ? (window.gelecekData || []).findIndex(function(d){ return d && window.sasiAnahtar(d.sasi) === S; }) : -1;
+    };
+    let idx = hedefBul();
+    if(window._gelecekEditAnahtar && idx < 0) {
+        if(!confirm('⚠️ Düzenlediğiniz araç listede artık yok (başka bir cihazda silinmiş ya da Gelen Araçlar\'a aktarılmış olabilir).\n\nYeni kayıt olarak eklensin mi?')) return;
+    }
+    let cakisan = ayniSasiBul();
+    if(cakisan >= 0 && cakisan !== idx) {
+        if(idx >= 0) {
+            alert('⚠️ Bu şasi (' + entry.sasi + ') Gelecek Araçlar\'da başka bir kayıtta zaten var.\n\nDeğişiklik kaydedilmedi; şasi numarasını kontrol edin.');
+            return;
+        }
+        if(!confirm('ℹ️ Bu şasi (' + entry.sasi + ') Gelecek Araçlar\'da zaten var (otomatik eklenmiş olabilir).\n\nMükerrer kayıt açılmayacak. Mevcut kayıt bu formda doldurduğunuz alanlarla güncellensin mi?')) return;
+    }
+
     // Daha önce silinmiş bir şasi bilerek yeniden giriliyorsa silinenler listesinden çıkar;
     // aksi halde kayıt sırasındaki filtre aracı yeniden eleyebilir.
     if(entry.sasi && typeof window._fbGelecekSilinenKaldir === 'function') {
@@ -8547,12 +8603,26 @@ window.saveGelecekEntry = async function() {
         window._gelecekBekleyenPaket = null;
     }
 
-    let idx = window._gelecekEditIdx;
-    if(idx >= 0 && window.gelecekData[idx]) {
+    // Yukarıdaki bulut işlemi sırasında liste yenilenmiş olabilir: hedefi yeniden bul.
+    idx = hedefBul();
+    let birlestir = false;
+    if(idx < 0) { idx = ayniSasiBul(); birlestir = idx >= 0; }
+    if(idx >= 0 && birlestir) {
+        // Mevcut (ör. otomatik eklenmiş) kayıt: yalnız formda dolu olan alanlar yazılır,
+        // kayıttaki diğer bilgiler ve ilk eklenme tarihi korunur.
+        let hedef = window.gelecekData[idx];
+        Object.keys(entry).forEach(function(k) {
+            let v = entry[k];
+            if(k === 'eklenmeTarihi' && hedef[k]) return;
+            if(v !== '' && v !== 0 && v != null) hedef[k] = v;
+        });
+    } else if(idx >= 0) {
         Object.assign(window.gelecekData[idx], entry);
     } else {
         window.gelecekData.unshift(entry);
     }
+    window._gelecekEditAnahtar = null;
+    window._gelecekEditIdx = -1;
 
     window.saveGelecekData();
     window.closeGelecekModal();
@@ -8754,7 +8824,7 @@ window._gelecekKlasorSec = function(adaylar, mevcutLink) {
 // + bu şasinin TSE şablonu (kayıttaki tseSablon ya da yerel önbellek).
 window._gelecekPaketVerisi = function() {
     var val = function(id) { var el = document.getElementById(id); return el && el.value ? String(el.value).trim() : ''; };
-    var idx = window._gelecekEditIdx;
+    var idx = window.gelecekEditIndeksi();
     var kayit = (idx >= 0 && window.gelecekData && window.gelecekData[idx]) ? window.gelecekData[idx] : null;
     var arac = Object.assign({}, kayit || {});
     var modal = { firma: val('gm-firma'), marka: val('gm-marka'), model: val('gm-model'), yil: val('gm-yil'),
