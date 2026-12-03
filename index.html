@@ -20022,6 +20022,23 @@ window._tseSmartFill = (function() {
     }
     window._tseGtipYakitKontrol = gtipYakitKontrol;
 
+    // Marka: CoC 0.1 resmi ticari adı birebir (DenetimMotoru.markaResmi). "MERCEDES" / "Mercedes Benz" →
+    // "MERCEDES-BENZ"; çok kelimeli/tireli markalar (LAND ROVER, ROLLS-ROYCE...) kısaltılmaz. Düzeltirse uyarır.
+    function markaKontrol() {
+        var DM = window.DenetimMotoru;
+        var el = document.getElementById('tse-marka');
+        if (!DM || !DM.markaResmi || !el) return '';
+        var eski = (el.value || '').trim();
+        var resmi = DM.markaResmi(eski);
+        if (resmi && resmi !== eski) {
+            el.value = resmi;
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+            alanNotu('tse-marka', '⚠️ "' + eski + '" kısaltma/yazım farkı → CoC 0.1 resmi adı "' + resmi + '" olarak düzeltildi', 'uyari');
+        } else if (!eski) alanNotu('tse-marka', '');
+        return resmi;
+    }
+    window._tseMarkaKontrol = markaKontrol;
+
     // Tip Onay No değiştiğinde geçmiş veriden öner
     function onTipOnayChange() {
         var no = ((document.getElementById('tse-tipOnayNo')||{}).value || '').trim();
@@ -20128,6 +20145,8 @@ window._tseSmartFill = (function() {
         if (gtipEl) gtipEl.addEventListener('change', onGtipChange);
         if (toEl)   toEl.addEventListener('input', debounce(onTipOnayChange, 300));
         if (toEl)   toEl.addEventListener('change', onTipOnayChange);
+        var markaEl = document.getElementById('tse-marka');
+        if (markaEl) markaEl.addEventListener('change', function(e) { if (e && e.isTrusted) markaKontrol(); });
         var yakitEl = document.getElementById('tse-yakitTuru');
         if (yakitEl) yakitEl.addEventListener('change', function() { gtipYakitKontrol(false); });
         var ulkeEl = document.getElementById('tse-uretildigiUlke');
@@ -20144,6 +20163,7 @@ window._tseSmartFill = (function() {
         // setTimeout ile bekle — diğer prefill kodları (cache, APM) bitsin
         setTimeout(function() {
             onVinChange();
+            markaKontrol();
             onGtipChange();
             onTipOnayChange();
         }, 400);
@@ -20164,6 +20184,7 @@ window._tseSmartFill = (function() {
         decodeVin: decodeVin,
         decodeGtip: decodeGtip,
         gtipYakitKontrol: gtipYakitKontrol,
+        markaKontrol: markaKontrol,
         alanNotu: alanNotu,
         findTipOnayMatches: findTipOnayMatches,
         _applyVaryant: _applyVaryant
@@ -21487,6 +21508,9 @@ window.tseSablonKaydet = function() {
 
     var st = document.getElementById('tse-sablon-status');
     if (st) { st.style.display = 'none'; st.innerHTML = ''; }
+
+    // 0. Marka resmi adıyla yazılır (MERCEDES → MERCEDES-BENZ); düzeltme notla gösterilir
+    if (typeof window._tseMarkaKontrol === 'function') window._tseMarkaKontrol();
 
     // 0. KONTROL: GTİP ↔ YAKIT TÜRÜ çelişkisi varken XLS üretilmez (kullanıcı düzeltir)
     var gy = typeof window._tseGtipYakitKontrol === 'function' ? window._tseGtipYakitKontrol(false) : null;
@@ -30952,7 +30976,7 @@ window._gunlukOtoYedek = function() {
 
 </script>
 <script src="tse-baglanti.js"></script>
-<script src="denetim-motoru.js?v=2026-12-03-d4"></script>
+<script src="denetim-motoru.js?v=2026-12-03-d5"></script>
 <script src="evrak-cikarici.js?v=2026-11-08-c2"></script>
 </body>
 </html>

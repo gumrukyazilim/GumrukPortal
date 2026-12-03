@@ -28,7 +28,7 @@
 })(typeof window !== 'undefined' ? window : this, function () {
   'use strict';
 
-  var SURUM = '2026-12-03-d4';
+  var SURUM = '2026-12-03-d5';
 
   var VARSAYILAN_AYARLAR = {
     // Kontrol hanesi tutmazsa KİLİT olan şasi ilk haneleri (kullanıcı kararı 2026-11-08: K. Amerika 1-5 + Çin L)
@@ -469,6 +469,38 @@
       mesaj: 'GTİP ' + kod + ' (' + b.aciklama + ') ile Yakıt Türü "' + yakit + '" çelişiyor' +
         (b.kilit ? ' — yakıt türü "' + b.kilit + '" olmalı.' : ' — GTİP ya da yakıt türü yanlış.') };
   }
+  // ── Marka: CoC 0.1 resmi ticari adı birebir (kullanıcı kuralı 2026-12-03) ───────────────
+  // Kısaltma YOK: "Mercedes-Benz" → "MERCEDES-BENZ" (MERCEDES değil). Çok kelimeli/tireli markalar resmi yazımıyla.
+  // Haritada olmayan marka yalnız büyük harfe çevrilir, kelime/tire yapısı korunur. Evrak ajanı marka_resmi ile birebir.
+  var MARKA_RESMI = { MERCEDES: 'MERCEDES-BENZ', MERCEDESBENZ: 'MERCEDES-BENZ', LANDROVER: 'LAND ROVER', LANDROWER: 'LAND ROVER',
+    ROLLSROYCE: 'ROLLS-ROYCE', ASTONMARTIN: 'ASTON MARTIN', ALFAROMEO: 'ALFA ROMEO' };
+  function markaAnahtar(m) { return String(m == null ? '' : m).toLocaleUpperCase('tr').replace(/İ/g, 'I').replace(/[^A-Z0-9]/g, ''); }
+  function markaResmi(m) {
+    var s = String(m == null ? '' : m).trim();
+    if (!s) return '';
+    var k = markaAnahtar(s);
+    if (MARKA_RESMI[k]) return MARKA_RESMI[k];
+    return s.replace(/ı/g, 'I').toUpperCase().replace(/\s*-\s*/g, '-').replace(/\s+/g, ' '); // yabancı marka: i → I
+  }
+  function R_marka(girdi) {
+    var a = girdi.arac || {}, coc = girdi.coc || {};
+    var kart = deger(a.marka), tse = deger(a.tseMarka), c = deger(coc.marka);
+    var B = 'Marka: CoC 0.1 = TSE şablonu = Kart';
+    var degerler = [{ kaynak: 'CoC 0.1', deger: bos(c) ? '' : String(c) }, { kaynak: 'TSE şablonu', deger: bos(tse) ? '' : String(tse) },
+      { kaynak: 'Kart', deger: bos(kart) ? '' : String(kart) }];
+    var resmi = markaResmi(!bos(c) ? c : (!bos(tse) ? tse : kart));
+    if (!resmi) return sonuc('MARKA', B, 'UYGULANMAZ', '', 'Marka yok', degerler);
+    if (bos(c) && bos(tse)) return sonuc('MARKA', B, 'UYGULANMAZ', '', 'CoC 0.1 / TSE şablonu markası yok', degerler);
+    var sorun = [];
+    if (!bos(c) && !bos(tse) && markaResmi(tse) !== markaResmi(c)) sorun.push('TSE şablonunda "' + tse + '", CoC 0.1 maddesinde "' + c + '"');
+    else if (!bos(tse) && String(tse).trim() !== resmi) sorun.push('TSE şablonunda "' + tse + '" yazıyor, resmi ad "' + resmi + '"');
+    if (!bos(kart) && markaResmi(kart) === resmi && String(kart).trim() !== resmi && (!bos(c) || !bos(tse)))
+      sorun.push('kartta / iş emrinde kısaltılmış "' + kart + '" — CoC/TSE resmi adı "' + resmi + '"');
+    else if (!bos(kart) && markaResmi(kart) !== resmi) sorun.push('kartta "' + kart + '", CoC/TSE kaydında "' + resmi + '" — farklı marka');
+    if (sorun.length) return sonuc('MARKA', B, 'KALDI', 'UYARI', sorun.join('; ') + '. "' + resmi + '" olarak düzeltin.', degerler, { resmi: resmi });
+    return sonuc('MARKA', B, 'GECTI', '', 'Marka resmi adıyla uyumlu (' + resmi + ')', degerler);
+  }
+
   function R_gtipYakit(girdi) {
     var a = girdi.arac || {};
     var gtip = deger(a.gtip), yakit = deger(a.yakit);
@@ -546,7 +578,8 @@
     Object.keys(ea.cmr || {}).forEach(function (k) { cmr[k] = ea.cmr[k]; });
     return {
       arac: { sasi: arac.sasi || '', mensei: mensei !== undefined ? mensei : (arac.mensei || ''), model: arac.model || '', marka: arac.marka || '',
-        gtip: arac.gtip || (arac.tseSablon || {})['tse-gtipNo'] || '', yakit: (arac.tseSablon || {})['tse-yakitTuru'] || '' },
+        gtip: arac.gtip || (arac.tseSablon || {})['tse-gtipNo'] || '', yakit: (arac.tseSablon || {})['tse-yakitTuru'] || '',
+        tseMarka: (arac.tseSablon || {})['tse-marka'] || '' },
       fatura: ea.fatura || {}, atr: ea.atr || {}, cmr: cmr, ozet: ozet, ordino: ea.ordino || {},
       coc: ea.coc || {}, ulm: ea.ulm || {}
     };
@@ -619,7 +652,8 @@
       R_kapAdedi(girdi),
       R_brut(girdi, ayar),
       R_cmrCoc(girdi, ayar),
-      R_gtipYakit(girdi)
+      R_gtipYakit(girdi),
+      R_marka(girdi)
     ];
     var say = { KRITIK: 0, UYARI: 0, BILGI: 0, DOGRULANAMADI: 0, GECTI: 0 };
     sonuclar.forEach(function (s) {
@@ -779,6 +813,7 @@
     girdiOlustur: girdiOlustur,
     gtipYakitBeklenen: gtipYakitBeklenen,
     gtipYakitDenetle: gtipYakitDenetle,
+    markaResmi: markaResmi,
     panelHazirla: panelHazirla,
     panelKilit: panelKilit,
     ocrDuzelt: ocrDuzelt,
