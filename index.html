@@ -184,6 +184,21 @@
             }
             return -1;
         };
+        // OCR/klasör adından gelen metni HTML'e güvenle basmak için (evrak ajanı taslak/öneri alanları).
+        window.htmlKac = function(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); };
+        // Gelecek Araçlar ekranında gösterilecek kayıtlar: şasisi Gelen Araçlar'da (decl) olanlar gizlenir
+        // (araç gelmiş ve aktarılmış; bot/ajan yarışında listede kalmış olabilir). Veri silinmez.
+        window.gelecekGorunur = function(liste, decl){
+            var gelen = {};
+            (decl || []).forEach(function(d){ var S = d && window.sasiAnahtar(d.sasi); if(S) gelen[S] = 1; });
+            var gizli = 0, kalan = [];
+            (liste || []).forEach(function(d, i){
+                var S = d && window.sasiAnahtar(d.sasi);
+                if(S && gelen[S]) { gizli++; return; }
+                if(d) kalan.push({ d: d, idx: i });
+            });
+            return { liste: kalan, gizli: gizli };
+        };
         // Düzenlenen kaydın GÜNCEL sıra numarası (-1: yeni kayıt ya da kayıt artık listede yok).
         window.gelecekEditIndeksi = function(){
             if(window._gelecekEditAnahtar) return window.gelecekKayitBul(window._gelecekEditAnahtar);
@@ -4796,6 +4811,7 @@ div[style*="position: relative"] > input {
             <button class="btn-primary" onclick="window.gelecekAracEkle()"><i data-lucide="plus"></i> Yeni Araç</button>
         </div>
     </div>
+    <div id="gelecek-oneriler" class="fade-in"></div>
     <div id="gelecek-pipeline" class="stats-grid fade-in" style="margin-bottom:20px;"></div>
     <div id="gelecek-cards" class="fade-in"></div>
 </template>
@@ -7705,6 +7721,14 @@ window._fbGelecekSilinenKaldir = async function(sasi) {
         return true;
     } catch(e) { console.error("❌ Silinenler listesinden kaldırılamadı:", e); return false; }
 };
+// GELECEK ARAÇ ÖNERİLERİ (evrak ajanı): gelecek_oneri/<kök>/<anahtar> — yalnız onaylı admin okur/yazar
+// (portal_data_test dışında tutulur ki onaylı firma kullanıcıları göremesin).
+window._gelecekOneriYolu = function() { return 'gelecek_oneri/' + (FB_KOK || 'portal_data_test'); };
+window._fbGelecekOneriSil = async function(anahtar) {
+    if (!anahtar || /[.#$\[\]\/]/.test(anahtar)) return false;
+    try { await set(ref(db, window._gelecekOneriYolu() + '/' + anahtar), null); return true; }
+    catch(e) { console.error("❌ Öneri kaldırılamadı:", e); return false; }
+};
 window._fbRef = ref;
 window._fbGet = get;
 window._fbDb = db;
@@ -8330,11 +8354,13 @@ window.renderGelecekTable = function() {
     if(!pipeline || !cards) return;
     
     let filtre = document.getElementById('gelecek-filtre')?.value || '';
-    let data = window.gelecekData || [];
+    if(typeof window.renderGelecekOneriler === 'function') window.renderGelecekOneriler();
+    // Şasisi Gelen Araçlar'da olan kayıtlar gösterilmez (veri silinmez; bkz. gelecekGorunur)
+    let gorunur = window.gelecekGorunur(window.gelecekData || [], window.declarationsData || []);
     
     // Pipeline istatistikleri
     let durumlar = {YÜKLENDI:0, TIRDA:0, YOLDA:0, GÜMRÜKTE:0};
-    data.forEach(function(d) { if(durumlar[d.durum] !== undefined) durumlar[d.durum]++; });
+    gorunur.liste.forEach(function(x) { if(durumlar[x.d.durum] !== undefined) durumlar[x.d.durum]++; });
     
     pipeline.innerHTML = [
         
@@ -8349,11 +8375,12 @@ window.renderGelecekTable = function() {
     }).join('');
     
     // Filtreleme
-    let liste = data.map(function(d,i) { return {d:d, idx:i}; });
+    let liste = gorunur.liste;
     if(filtre) liste = liste.filter(function(x) { return x.d.durum === filtre; });
+    let gizliNot = gorunur.gizli ? '<div style="font-size:12px;color:var(--text-muted);margin:-8px 0 12px;">ℹ️ ' + gorunur.gizli + ' kayıt Gelen Araçlar\'da olduğu için burada gösterilmiyor.</div>' : '';
     
     if(!liste.length) {
-        cards.innerHTML = '<div style="text-align:center;padding:60px;color:var(--text-muted);">Henüz gelecek araç yok</div>';
+        cards.innerHTML = gizliNot + '<div style="text-align:center;padding:60px;color:var(--text-muted);">Henüz gelecek araç yok</div>';
         if(window.lucide) lucide.createIcons();
         return;
     }
@@ -8362,7 +8389,8 @@ window.renderGelecekTable = function() {
     let durumIcon = {YÜKLENDI:'package', TIRDA:'ship', YOLDA:'anchor', GÜMRÜKTE:'building-2'};
     let durumSonraki = {YÜKLENDI:'TIRDA', TIRDA:'YOLDA', YOLDA:'GÜMRÜKTE', GÜMRÜKTE:'GELDİ'};
     
-    cards.innerHTML = liste.map(function(item) {
+    let h = window.htmlKac;
+    cards.innerHTML = gizliNot + liste.map(function(item) {
         let d = item.d;
         let i = item.idx;
         let renk = durumRenk[d.durum] || 'var(--primary)';
@@ -8395,18 +8423,19 @@ window.renderGelecekTable = function() {
                 '<div style="flex:1;">' +
                     '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">' +
                         '<i data-lucide="'+icon+'" style="width:20px;height:20px;color:'+renk+';"></i>' +
-                        '<span style="font-weight:700;font-size:15px;color:var(--text-primary);">'+( d.marka||'')+' '+(d.model||'')+'</span>' +
-                        '<span style="font-size:12px;color:var(--text-muted);">('+( d.yil||'-')+')</span>' +
-                        '<span class="badge" style="background:'+renk+';color:#FFFFFF !important;font-weight:700;letter-spacing:0.5px;padding:5px 12px;border-radius:6px;border:none;">'+( d.durum||'-')+'</span>' +
+                        '<span style="font-weight:700;font-size:15px;color:var(--text-primary);">'+h(d.marka||'')+' '+h(d.model||'')+'</span>' +
+                        '<span style="font-size:12px;color:var(--text-muted);">('+h(d.yil||'-')+')</span>' +
+                        '<span class="badge" style="background:'+renk+';color:#FFFFFF !important;font-weight:700;letter-spacing:0.5px;padding:5px 12px;border-radius:6px;border:none;">'+h(d.durum||'-')+'</span>' +
+                        (d.taslak ? '<span class="badge" title="Evrak ajanı belgelerden otomatik ekledi; bilgileri kontrol edip Kaydet\'e basınca rozet kalkar" style="background:#7c3aed;color:#FFFFFF !important;font-weight:700;padding:5px 10px;border-radius:6px;border:none;">🤖 Kontrol Et</span>' : '') +
                     '</div>' +
                     '<div style="font-size:12px;color:var(--text-secondary);display:flex;gap:16px;flex-wrap:wrap;">' +
-                        '<span><strong>Firma:</strong> '+(d.firma||'-')+'</span>' +
-                        '<span><strong>Şasi:</strong> <span style="font-family:monospace;">'+(d.sasi||'-')+'</span></span>' +
-                        (d.cikisUlke ? '<span><strong>Çıkış:</strong> '+d.cikisUlke+'</span>' : '') +
+                        '<span><strong>Firma:</strong> '+h(d.firma||'-')+'</span>' +
+                        '<span><strong>Şasi:</strong> <span style="font-family:monospace;">'+h(d.sasi||'-')+'</span></span>' +
+                        (d.cikisUlke ? '<span><strong>Çıkış:</strong> '+h(d.cikisUlke)+'</span>' : '') +
                         (d.fatura ? '<span><strong>Fatura:</strong> '+window.formatNumber(d.fatura)+' €</span>' : '') +
-                        (d.tahminiGelis ? '<span><strong>Tahmini:</strong> '+d.tahminiGelis+' '+kalanGun+'</span>' : '') +
+                        (d.tahminiGelis ? '<span><strong>Tahmini:</strong> '+h(d.tahminiGelis)+' '+kalanGun+'</span>' : '') +
                     '</div>' +
-                    (d.not ? '<div style="font-size:11px;color:var(--text-muted);margin-top:4px;font-style:italic;">📝 '+d.not+'</div>' : '') +
+                    (d.not ? '<div style="font-size:11px;color:var(--text-muted);margin-top:4px;font-style:italic;">📝 '+h(d.not)+'</div>' : '') +
                 '</div>' +
                 '<div style="display:flex;gap:8px;align-items:center;">' +
                     sonrakiBtn +
@@ -8419,9 +8448,76 @@ window.renderGelecekTable = function() {
     if(window.lucide) lucide.createIcons();
 };
 
+// ═══ ONAY BEKLEYEN ÖNERİLER (evrak ajanı) ═══
+// gelecek_oneri/<kök>/<anahtar> = { sasi, firma, marka, model, yil, fatura, cikisUlke, gonderici, evrakLink,
+//   neden, dosyalar:{id:{ad,tur,t,link}}, olusturma }. Onayla → modal ön dolu; Reddet → mevcut silme akışı.
+window.gelecekOneriler = window.gelecekOneriler || {};
+window.renderGelecekOneriler = function() {
+    let kutu = document.getElementById('gelecek-oneriler');
+    if(!kutu) return;
+    let h = window.htmlKac, o = window.gelecekOneriler || {};
+    let anahtarlar = Object.keys(o).filter(function(k){ return o[k] && typeof o[k] === 'object'; })
+        .sort(function(a, b){ return (o[b].olusturma || 0) - (o[a].olusturma || 0); });
+    if(!anahtarlar.length) { kutu.innerHTML = ''; return; }
+    kutu.innerHTML = '<div class="card card-pad" style="margin-bottom:16px;border-left:4px solid #7c3aed;">' +
+        '<div style="font-weight:700;font-size:15px;margin-bottom:10px;">📥 Onay Bekleyen Öneriler (' + anahtarlar.length + ')' +
+        '<span style="font-weight:400;font-size:12px;color:var(--text-muted);margin-left:8px;">Evrak ajanı Drive\'a düşen belgelerden buldu; kontrol edip ekleyin ya da reddedin.</span></div>' +
+        anahtarlar.map(function(k) {
+            let d = o[k], kj = h(JSON.stringify(k));
+            let dosyalar = Object.keys(d.dosyalar || {}).map(function(f) {
+                let x = d.dosyalar[f] || {}, link = /^https:\/\/drive\.google\.com\//.test(x.link || '') ? x.link : '';
+                return (link ? '<a href="' + h(link) + '" target="_blank" rel="noopener">' : '<span>') + '📄 ' + h(x.ad || f) + (x.tur ? ' (' + h(x.tur) + ')' : '') + (link ? '</a>' : '</span>');
+            }).join(' &nbsp; ');
+            return '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--border-color, #e5e7eb);">' +
+                '<div style="flex:1;min-width:240px;font-size:12px;color:var(--text-secondary);">' +
+                    '<div style="font-weight:700;font-size:14px;color:var(--text-primary);">' + h(((d.marka || '') + ' ' + (d.model || '')).trim() || 'Marka/model okunamadı') + '</div>' +
+                    '<div><strong>Şasi:</strong> <span style="font-family:monospace;">' + (d.sasi ? h(d.sasi) : '<em>okunamadı</em>') + '</span> &nbsp; <strong>Firma:</strong> ' + h(d.firma || '-') +
+                        (d.fatura ? ' &nbsp; <strong>Fatura:</strong> ' + h(window.formatNumber ? window.formatNumber(d.fatura) : d.fatura) + ' €' : '') + '</div>' +
+                    '<div style="color:var(--text-muted);">Neden öneri: ' + h(d.neden || '-') + '</div>' +
+                    (dosyalar ? '<div style="margin-top:4px;">' + dosyalar + '</div>' : '') +
+                '</div>' +
+                '<div style="display:flex;gap:8px;">' +
+                    '<button class="btn-primary" onclick="window.gelecekOneriIncele(' + kj + ')">Onayla / İncele</button>' +
+                    '<button class="btn-secondary" style="color:var(--danger);" onclick="window.gelecekOneriReddet(' + kj + ')">Reddet</button>' +
+                '</div></div>';
+        }).join('') + '</div>';
+};
+window.gelecekOneriIncele = function(anahtar) {
+    let d = (window.gelecekOneriler || {})[anahtar];
+    if(!d) return;
+    window.gelecekAracEkle();
+    window._gelecekOneriAktif = anahtar;
+    let yaz = function(id, v) { let el = document.getElementById(id); if(el && v != null && v !== '') el.value = v; };
+    yaz('gm-firma', d.firma); yaz('gm-marka', d.marka); yaz('gm-model', d.model); yaz('gm-yil', d.yil);
+    yaz('gm-sasi', d.sasi); yaz('gm-cikisUlke', d.cikisUlke); yaz('gm-gonderici', d.gonderici);
+    if(d.fatura) yaz('gm-fatura', String(d.fatura).replace('.', ','));
+    yaz('gm-durum', 'YOLDA');
+    yaz('gm-not', '🤖 Evrak ajanı önerisi' + (d.neden ? ' — ' + d.neden : ''));
+    // Drive klasörü (varsa) kayda bağlanır: mevcut "bekleyen paket" yolu Kaydet'te evrakLink'i ekler.
+    let S = window.sasiAnahtar(d.sasi);
+    if(S && d.evrakLink) window._gelecekBekleyenPaket = { sasi: S, evrakLink: d.evrakLink };
+};
+window.gelecekOneriReddet = async function(anahtar) {
+    let d = (window.gelecekOneriler || {})[anahtar];
+    if(!d) return;
+    if(!confirm('Bu öneri reddedilsin mi?' + (d.sasi ? '\n\nŞasi (' + d.sasi + ') silinenler listesine eklenir; evrak ajanı bu aracı bir daha önermez.' : ''))) return;
+    if(d.sasi) {
+        // Mevcut silme akışı: gelecekSilinen'e yazar (+ listede varsa çıkarır)
+        if(typeof window._fbGelecekSil !== 'function') { alert('⚠️ Bulut bağlantısı hazır değil; öneri reddedilmedi.'); return; }
+        let sonuc = await window._fbGelecekSil({ sasi: d.sasi, firma: d.firma, marka: d.marka, model: d.model });
+        if(!sonuc.ok) { alert('⚠️ Öneri reddedilemedi: ' + sonuc.hata); return; }
+        window.gelecekData = sonuc.liste;
+    }
+    if(!(await window._fbGelecekOneriSil(anahtar))) { alert('⚠️ Öneri kartı kaldırılamadı; bağlantıyı kontrol edin.'); return; }
+    delete window.gelecekOneriler[anahtar];
+    window.renderGelecekTable();
+    if(typeof showSyncToast === 'function') showSyncToast('Öneri reddedildi', true);
+};
+
 window.gelecekAracEkle = function() {
     window._gelecekEditIdx = -1;
     window._gelecekEditAnahtar = null;
+    window._gelecekOneriAktif = null;
     window.openGelecekModal();
 };
 
@@ -8429,6 +8525,7 @@ window.gelecekAracDuzenle = function(idx) {
     window._gelecekEditIdx = idx;
     // Sıra numarası değil kaydın kimliği hatırlanır (bkz. gelecekEditIndeksi).
     window._gelecekEditAnahtar = window.gelecekKayitAnahtari((window.gelecekData || [])[idx]);
+    window._gelecekOneriAktif = null;
     window.openGelecekModal();
 };
 
@@ -8621,8 +8718,18 @@ window.saveGelecekEntry = async function() {
     } else {
         window.gelecekData.unshift(entry);
     }
+    // Kullanıcı kaydı gözden geçirip kaydetti: evrak ajanı taslak işareti ("🤖 Kontrol Et") kalkar.
+    let kaydedilen = window.gelecekData[idx >= 0 ? idx : 0];
+    if(kaydedilen && kaydedilen.taslak) delete kaydedilen.taslak;
     window._gelecekEditAnahtar = null;
     window._gelecekEditIdx = -1;
+    // Öneriden açıldıysa öneri kartı kaldırılır (araç artık Gelecek Araçlar'da).
+    let oneriAnahtar = window._gelecekOneriAktif;
+    window._gelecekOneriAktif = null;
+    if(oneriAnahtar && typeof window._fbGelecekOneriSil === 'function') {
+        window._fbGelecekOneriSil(oneriAnahtar);
+        if(window.gelecekOneriler) delete window.gelecekOneriler[oneriAnahtar];
+    }
 
     window.saveGelecekData();
     window.closeGelecekModal();
@@ -14119,6 +14226,17 @@ if(data.ekGonderici) {
             });
         }
         
+        // Evrak ajanı önerileri (yalnız admin; kural gereği diğer roller okuyamaz → hata sessizce loglanır)
+        if(window._fbRef && window._fbDb && window._fbOnValue && typeof window._gelecekOneriYolu === 'function' &&
+           (localStorage.getItem('gumruk_role') || 'admin') === 'admin') {
+            if(window._gelecekOneriListener) window._gelecekOneriListener();
+            window._gelecekOneriListener = window._fbOnValue(window._fbRef(window._fbDb, window._gelecekOneriYolu()), function(snapshot) {
+                let v = snapshot.val();
+                window.gelecekOneriler = (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
+                if(typeof window.renderGelecekOneriler === 'function') window.renderGelecekOneriler();
+            }, function(error) { console.warn("Öneri dinleyicisi:", error && error.message); });
+        }
+
         // ★★★ TÜM ANA VERİLER İÇİN REAL-TIME LISTENER ★★★
         // Admin'in yaptığı değişiklikler diğer cihazlarda anında görünsün
         if(window._fbRef && window._fbDb && window._fbOnValue) {
