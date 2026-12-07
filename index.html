@@ -2397,6 +2397,14 @@ div[style*="position: relative"] > input {
 .dlk-document, .dlk-document * { min-width:0; overflow-wrap:anywhere; word-spacing:normal; }
 .dlk-document { flex:0 0 auto; }
 /* ŞAMNU GT antetli önizleme: antet görseli zemin, gövde logo/adres bantlarının arasında */
+/* Araç modalı "Yazdır" (printDilekce) ve Dilekçeler Ctrl+P için Şamnu antet baskısı */
+.dlk-antet-baski { display:none; }
+@media print {
+  #dilekce-print-area.dlk-antetli-baski { padding:35mm 20mm 42mm !important; }
+  #dilekce-print-area.dlk-antetli-baski .dlk-antet-baski { display:block !important; visibility:visible !important; position:absolute !important; left:0; top:0; width:210mm; height:297mm; z-index:0; pointer-events:none; }
+  body.dilekceler-goruntu #dlk-preview.dlk-antetli { top:35mm !important; height:220mm !important; min-height:220mm !important; }
+  body.dilekceler-goruntu #dlk-preview.dlk-antetli::before { content:""; position:absolute; left:-15mm; top:-35mm; width:210mm; height:297mm; background:url(samnu_gt_antet.png) 0 0 / 100% 100% no-repeat; -webkit-print-color-adjust:exact; print-color-adjust:exact; pointer-events:none; }
+}
 #dlk-preview.dlk-antetli { padding:35mm 15mm 42mm !important; background-image:url(samnu_gt_antet.png) !important; background-size:100% auto !important; background-position:top center !important; background-repeat:no-repeat !important; }
 .dlk-date-row { text-align:right; font-weight:700; margin:0 0 20px; }
 .dlk-addressee { text-align:center; font-weight:700; font-size:16px; text-transform:uppercase; margin:0 0 24px; overflow-wrap:anywhere; }
@@ -23486,12 +23494,27 @@ window.printDilekce = function() {
     const appWrap = document.querySelector('.app-wrap');
     const originalParent = printArea.parentNode;
     
+    // ŞAMNU GT: antet görseli + güvenli alan (yalnız baskı süresince)
+    const _ilk = window.currentDilekceItems && window.currentDilekceItems[0];
+    const antetli = !!(_ilk && window.dilekceAntetliMi && window.dilekceAntetliMi(_ilk.firma));
+    let antetImg = null;
+    if (antetli) {
+        antetImg = document.createElement('img');
+        antetImg.className = 'dlk-antet-baski';
+        antetImg.alt = '';
+        antetImg.src = window._antetDataUrlCache || window.dilekceAntetUrl();
+        printArea.insertBefore(antetImg, printArea.firstChild);
+        printArea.classList.add('dlk-antetli-baski');
+    }
+
     // Arka planı gizle
     if(appWrap) appWrap.style.display = 'none';
     document.body.appendChild(printArea);
 
-    setTimeout(() => {
+    const _bekle = antetImg && antetImg.decode ? antetImg.decode().catch(function(){}) : Promise.resolve();
+    _bekle.then(() => setTimeout(() => {
         window.print();   
+        if (antetImg) { antetImg.remove(); printArea.classList.remove('dlk-antetli-baski'); }
         
         // KRİTİK: Yazdırma bittikten sonra dilekçeyi YENİLEME (render etme)
         // Sadece ekranı geri getir, böylece yazdığın numara silinmez.
@@ -23506,7 +23529,7 @@ window.printDilekce = function() {
                 field.style.color = "#2563eb";
             });
         }, 1000);
-    }, 500);
+    }, 500));
 };
 
 // ═══════════════════════════════════════════════════════════════════
