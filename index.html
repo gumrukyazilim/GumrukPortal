@@ -23504,7 +23504,9 @@ window.printDilekce = function() {
     
     // ŞAMNU GT: antet görseli + güvenli alan (yalnız baskı süresince)
     const _ilk = window.currentDilekceItems && window.currentDilekceItems[0];
-    const antetli = !!(_ilk && window.dilekceAntetliMi && window.dilekceAntetliMi(_ilk.firma));
+    const _tipEl = document.getElementById('dilekce-tipi');
+    const antetli = !!(_ilk && window.dilekceAntetliMi && window.dilekceAntetliMi(_ilk.firma) &&
+        !(window.dilekceTutanakTipiMi && window.dilekceTutanakTipiMi(_tipEl ? _tipEl.value : '')));
     let antetImg = null;
     if (antetli) {
         antetImg = document.createElement('img');
@@ -23559,6 +23561,12 @@ window.dilekceAntetliMi = function(firma) {
     const n = String(firma).replace(/[Şş]/g, 'S').replace(/[İı]/g, 'I').toUpperCase();
     return n.indexOf('SAMNU') !== -1;
 };
+// Tutanaklar firma antetiyle basılmaz (Şamnu dahil düz A4). Araç kartı / Apps Script tipleri:
+// GMC = Yurt Dışı Araştırma Tutanağı (2026-12-07 kullanıcı kararı).
+window.DILEKCE_TUTANAK_TIPLERI = ['GMC'];
+window.dilekceTutanakTipiMi = function(tip) {
+    return window.DILEKCE_TUTANAK_TIPLERI.indexOf(String(tip || '').toUpperCase()) !== -1;
+};
 window.dilekceAntetUrl = function() {
     try { return new URL(window.SAMNU_ANTET_YOLU, document.baseURI).href; }
     catch (e) { return window.SAMNU_ANTET_YOLU; }
@@ -23596,7 +23604,7 @@ window.pdfAntetUygula = async function(pdfGirdi) {
 // Otomatik retry'lı fetch (zayıf bağlantı için)
 window.fetchGASWithRetry = async function(payload, maxRetry = 2) {
     // ŞAMNU GT dilekçeleri: GAS'a A4 + antet güvenli kenar boşluğu bayrağı
-    const antetli = !!(payload && payload.tip !== 'YEDEK' && window.dilekceAntetliMi(payload.firmaAdi));
+    const antetli = !!(payload && payload.tip !== 'YEDEK' && !window.dilekceTutanakTipiMi(payload.tip) && window.dilekceAntetliMi(payload.firmaAdi));
     if (antetli) payload = Object.assign({}, payload, { antetli: true });
     let lastErr;
     for (let attempt = 0; attempt <= maxRetry; attempt++) {
@@ -24434,7 +24442,8 @@ window.dilekceHtml2PdfIndir = function() {
 
     // ŞAMNU GT: gövde antetin güvenli alanında (üst 35 / alt 42 mm), sonra her sayfaya antet bindirilir
     const _ilkKayit = window.currentDilekceItems && window.currentDilekceItems[0];
-    const antetli = !!(_ilkKayit && window.dilekceAntetliMi && window.dilekceAntetliMi(_ilkKayit.firma));
+    const antetli = !!(_ilkKayit && window.dilekceAntetliMi && window.dilekceAntetliMi(_ilkKayit.firma) &&
+        !(window.dilekceTutanakTipiMi && window.dilekceTutanakTipiMi(tip)));
     if (antetli) {
         opt.margin = [35, 0, 42, 0];
         // ilk sayfa 35+23 = 58 mm, yanlar 25 mm (≈95px), satır aralığı 1.25
@@ -25517,8 +25526,14 @@ window.dilekceTemizle = function(){
 // Yazdır ve PDF kaydet aynı A4 belgesini tarayıcının yerel yazdırma motoruna verir.
 // html2canvas/jsPDF mobil ölçek ve sıfır baytlı dosya hatalarını devre dışı bırakır.
 // Dilekçeler modülünde aktif belge ŞAMNU GT adına mı? (şahıs BİLGE formu hariç)
+window._dlkTutanakMi = function(key){
+    const s = (window.DILEKCE_SABLONLARI || {})[key] || {};
+    return /tutanak/i.test(String(key || '')) || /TUTANAK/i.test(String(s.makam || '') + ' ' + String(s.baslik || ''));
+};
 window._dlkAntetliMi = function(){
     if(!window._dlkAktifSablon || window._dlkAktifSablon === 'SAHIS_BILGE_YFKS') return false;
+    // Tutanaklar (ör. 7. GMC-CHEVROLE Tutanak) firma antetiyle basılmaz: tüm firmalarda düz A4 (2026-12-07)
+    if(window._dlkTutanakMi(window._dlkAktifSablon)) return false;
     const firmaEl = document.getElementById('dlk-f-firma');
     return !!(firmaEl && window.dilekceAntetliMi && window.dilekceAntetliMi(firmaEl.value));
 };
