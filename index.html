@@ -2400,12 +2400,20 @@ div[style*="position: relative"] > input {
 /* Araç modalı "Yazdır" (printDilekce) ve Dilekçeler Ctrl+P için Şamnu antet baskısı */
 .dlk-antet-baski { display:none; }
 @media print {
-  #dilekce-print-area.dlk-antetli-baski { padding:35mm 20mm 42mm !important; }
+  #dilekce-print-area.dlk-antetli-baski { padding:58mm 25mm 42mm !important; line-height:1.25 !important; }
+  #dilekce-print-area.dlk-antetli-baski .belge-kapsayici { margin-top:0 !important; }
+  #dilekce-print-area.dlk-antetli-baski p, #dilekce-print-area.dlk-antetli-baski .belge-paragraf { line-height:1.25 !important; }
+  #dilekce-print-area.dlk-antetli-baski .belge-paragraf { text-align:justify !important; }
+  #dilekce-print-area.dlk-antetli-baski .belge-imza-alani { padding-top:24px !important; }
   #dilekce-print-area.dlk-antetli-baski .dlk-antet-baski { display:block !important; visibility:visible !important; position:absolute !important; left:0; top:0; width:210mm; height:297mm; z-index:0; pointer-events:none; }
-  body.dilekceler-goruntu #dlk-preview.dlk-antetli { top:35mm !important; height:220mm !important; min-height:220mm !important; }
-  body.dilekceler-goruntu #dlk-preview.dlk-antetli::before { content:""; position:absolute; left:-15mm; top:-35mm; width:210mm; height:297mm; background:url(samnu_gt_antet.png) 0 0 / 100% 100% no-repeat; -webkit-print-color-adjust:exact; print-color-adjust:exact; pointer-events:none; }
+  body.dilekceler-goruntu #dlk-preview.dlk-antetli { top:58mm !important; left:25mm !important; width:160mm !important; height:197mm !important; min-height:197mm !important; line-height:1.25 !important; }
+  body.dilekceler-goruntu #dlk-preview.dlk-antetli .dlk-body p, body.dilekceler-goruntu #dlk-preview.dlk-antetli .dlk-body div { line-height:1.25 !important; }
+  body.dilekceler-goruntu #dlk-preview.dlk-antetli::before { content:""; position:absolute; left:-25mm; top:-58mm; width:210mm; height:297mm; background:url(samnu_gt_antet.png) 0 0 / 100% 100% no-repeat; -webkit-print-color-adjust:exact; print-color-adjust:exact; pointer-events:none; }
 }
-#dlk-preview.dlk-antetli { padding:35mm 15mm 42mm !important; background-image:url(samnu_gt_antet.png) !important; background-size:100% auto !important; background-position:top center !important; background-repeat:no-repeat !important; }
+#dlk-preview.dlk-antetli .dlk-document, #dlk-preview.dlk-antetli .dlk-body p, #dlk-preview.dlk-antetli .dlk-body div, #dlk-preview.dlk-antetli .dlk-attachments, #dlk-preview.dlk-antetli .dlk-signature-box { line-height:1.25 !important; }
+#dlk-preview.dlk-antetli .dlk-body p { text-align:justify !important; }
+#dlk-preview.dlk-antetli .dlk-signature { padding-top:24px !important; }
+#dlk-preview.dlk-antetli { padding:58mm 25mm 42mm !important; background-image:url(samnu_gt_antet.png) !important; background-size:100% auto !important; background-position:top center !important; background-repeat:no-repeat !important; }
 .dlk-date-row { text-align:right; font-weight:700; margin:0 0 20px; }
 .dlk-addressee { text-align:center; font-weight:700; font-size:16px; text-transform:uppercase; margin:0 0 24px; overflow-wrap:anywhere; }
 .dlk-subject { margin:0 0 18px; overflow-wrap:anywhere; }
@@ -2424,7 +2432,7 @@ div[style*="position: relative"] > input {
   .dlk-wrap { grid-template-columns:minmax(0,1fr) !important; }
   .dlk-wrap > *, .dlk-preview-wrap { min-width:0 !important; max-width:100% !important; }
   #dlk-preview { min-height:max(400px, calc(100vw * 1.414)) !important; padding:60mm 50px 30px 50px !important; }
-  #dlk-preview.dlk-antetli { padding:35mm 15mm 42mm !important; }
+  #dlk-preview.dlk-antetli { padding:58mm 25mm 42mm !important; }
 }
 /* Dilekçeler YAZDIRMA: sadece A4 kağıdı bassın (yalnızca dilekçe görünümünde;
    diğer sayfaların yazdırma akışını bozmamak için body.dilekceler-goruntu ile izole) */
@@ -24429,7 +24437,13 @@ window.dilekceHtml2PdfIndir = function() {
     const antetli = !!(_ilkKayit && window.dilekceAntetliMi && window.dilekceAntetliMi(_ilkKayit.firma));
     if (antetli) {
         opt.margin = [35, 0, 42, 0];
-        clone.style.setProperty('padding', '0 75px', 'important');
+        // ilk sayfa 35+23 = 58 mm, yanlar 25 mm (≈95px), satır aralığı 1.25
+        clone.style.setProperty('padding', '87px 95px 0', 'important');
+        clone.style.setProperty('line-height', '1.25', 'important');
+        clone.querySelectorAll('.belge-kapsayici').forEach(el => el.style.setProperty('margin-top', '0', 'important'));
+        clone.querySelectorAll('p, .belge-paragraf').forEach(el => el.style.setProperty('line-height', '1.25', 'important'));
+        clone.querySelectorAll('.belge-paragraf').forEach(el => el.style.setProperty('text-align', 'justify', 'important'));
+        clone.querySelectorAll('.belge-imza-alani').forEach(el => el.style.setProperty('padding-top', '24px', 'important'));
         html2pdf().set(opt).from(clone).outputPdf('arraybuffer').then(async (ab) => {
             let baytlar = new Uint8Array(ab);
             try { baytlar = await window.pdfAntetUygula(baytlar); }
@@ -25514,13 +25528,23 @@ window._dlkAntetliMi = function(){
 window._dlkAntetPrintCss = function(){
     return '.dlk-antet { position:fixed; left:0; top:0; width:210mm; height:297mm; z-index:0; pointer-events:none; }' +
         'html,body { height:auto !important; -webkit-print-color-adjust:exact; print-color-adjust:exact; }' +
-        '.dlk-print-page { display:block !important; position:relative; z-index:1; background:transparent !important; height:auto !important; min-height:0 !important; padding:0 15mm !important; }' +
+        '.dlk-print-page { display:block !important; position:relative; z-index:1; background:transparent !important; height:auto !important; min-height:0 !important; padding:0 25mm !important; line-height:1.25 !important; }' +
+        window._dlkAntetTipografiCss('') +
+        '.dlk-antet-ilk { height:23mm; }' +
         '.dlk-antet-tablo { width:100%; border-collapse:collapse; border:0; } .dlk-antet-tablo td { padding:0; border:0; vertical-align:top; }' +
         '.dlk-antet-ust { height:35mm; } .dlk-antet-alt { height:42mm; }';
 };
 window._dlkAntetGovde = function(html){
     return '<table class="dlk-antet-tablo"><thead><tr><td class="dlk-antet-ust"></td></tr></thead>' +
-        '<tfoot><tr><td class="dlk-antet-alt"></td></tr></tfoot><tbody><tr><td>' + html + '</td></tr></tbody></table>';
+        '<tfoot><tr><td class="dlk-antet-alt"></td></tr></tfoot><tbody><tr><td><div class="dlk-antet-ilk"></div>' + html + '</td></tr></tbody></table>';
+};
+// Şamnu tipografisi (2026-12-07): satır aralığı 1.25, gövde iki yana yaslı, imza üstüne +24px.
+// İlk sayfa üst boşluğu 58 mm (35 mm tekrar eden başlık + 23 mm ilk sayfa arası), yanlar 25 mm.
+window._dlkAntetTipografiCss = function(k){
+    k = k ? k + ' ' : '';
+    return k + '.dlk-document, ' + k + '.dlk-body p, ' + k + '.dlk-body div, ' + k + '.dlk-attachments, ' + k + '.dlk-signature-box { line-height:1.25 !important; }' +
+        k + '.dlk-body p { text-align:justify !important; }' +
+        k + '.dlk-signature { padding-top:24px !important; }';
 };
 window.dilekceBelgesiYazdir = function(){
     if(!window._dlkAktifSablon){ alert('Önce bir dilekçe şablonu seçin.'); return; }
@@ -25552,8 +25576,8 @@ window.dilekceBelgesiYazdir = function(){
             '.dlk-attachments { margin:12px 0 0; line-height:1.45; } .dlk-signature { display:block; width:100%; margin:28px 0 0; text-align:right; break-inside:avoid; }' +
             '.dlk-signature-box { display:inline-block; width:68mm; max-width:100%; white-space:normal; text-align:center; line-height:1.45; overflow-wrap:anywhere; } .dlk-signoff { margin-bottom:14px; } .dlk-signature-company { margin-bottom:4px; }' +
             '@media print { html,body { width:210mm !important; height:297mm !important; min-width:0; margin:0 !important; padding:0 !important; background:#fff; } .mobile-actions { display:none !important; } .dlk-print-page { display:flex !important; flex-direction:column !important; justify-content:flex-start !important; width:210mm !important; height:297mm !important; min-height:297mm !important; margin:0 !important; padding:60mm 15mm 18mm !important; box-sizing:border-box !important; box-shadow:none !important; } }' +
-            (antetSrc ? '.dlk-antet { display:none; } .antet-pdf .dlk-print-page { position:relative; background:#fff; padding:35mm 15mm 42mm !important; } .antet-pdf .dlk-antet { display:block; position:absolute; left:0; top:0; width:210mm; height:297mm; z-index:0; pointer-events:none; }' +
-                '@media print { .dlk-antet { display:block !important; position:fixed !important; left:0; top:0; width:210mm; height:297mm; z-index:0; } .dlk-print-page { position:relative !important; z-index:1 !important; background:transparent !important; padding:35mm 15mm 42mm !important; } html,body { -webkit-print-color-adjust:exact; print-color-adjust:exact; } }' : '') +
+            (antetSrc ? '.dlk-antet { display:none; } .antet-pdf .dlk-print-page { position:relative; background:#fff; padding:58mm 25mm 42mm !important; }' + window._dlkAntetTipografiCss('') + '  .antet-pdf .dlk-antet { display:block; position:absolute; left:0; top:0; width:210mm; height:297mm; z-index:0; pointer-events:none; }' +
+                '@media print { .dlk-antet { display:block !important; position:fixed !important; left:0; top:0; width:210mm; height:297mm; z-index:0; } .dlk-print-page { position:relative !important; z-index:1 !important; background:transparent !important; padding:58mm 25mm 42mm !important; } html,body { -webkit-print-color-adjust:exact; print-color-adjust:exact; } }' : '') +
             '</style></head><body><nav class="mobile-actions"><button id="mobile-pdf-button" type="button" onclick="window.dilekceMobilPdfIndir(this);">PDF İndir</button><a href="' + portalaDon + '">Portala Dön</a><div id="mobile-pdf-status" class="mobile-status" role="status" aria-live="polite"></div></nav><main id="mobile-pdf-sheet" class="dlk-print-page">' + (antetSrc ? '<img class="dlk-antet" src="' + antetSrc + '" alt="">' : '') + html + '</main>' +
             '<scr' + 'ipt src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></scr' + 'ipt>' +
             '<scr' + 'ipt>window.dilekceMobilPdfIndir=function(btn){var sheet=document.getElementById("mobile-pdf-sheet"),status=document.getElementById("mobile-pdf-status");if(!sheet||typeof html2pdf!=="function"){if(status)status.textContent="PDF motoru yüklenemedi; sayfayı yenileyip tekrar deneyin.";return;}var oldStyle=sheet.style.cssText;var filename=(document.title||"Dilekce").replace(/[^\\w\\-ğüşöçıİĞÜŞÖÇ]+/g,"_")+".pdf";if(btn)btn.disabled=true;if(status)status.textContent="PDF hazırlanıyor…";sheet.style.width="210mm";sheet.style.maxWidth="210mm";sheet.style.height="297mm";sheet.style.minHeight="297mm";sheet.style.margin="0";sheet.style.padding="60mm 15mm 18mm";sheet.style.justifyContent="flex-start";sheet.style.boxSizing="border-box";sheet.style.overflow="visible";var opt={margin:0,filename:filename,image:{type:"jpeg",quality:0.98},html2canvas:{scale:1.5,useCORS:true,letterRendering:true,windowWidth:794,windowHeight:1123,scrollX:0,scrollY:0,backgroundColor:"#ffffff"},jsPDF:{unit:"mm",format:"a4",orientation:"portrait"},pagebreak:{mode:["css","legacy"]}};html2pdf().set(opt).from(sheet).save().then(function(){sheet.style.cssText=oldStyle;if(btn)btn.disabled=false;if(status)status.textContent="PDF indirildi. İndirilenler bölümünü kontrol edin.";}).catch(function(err){sheet.style.cssText=oldStyle;if(btn)btn.disabled=false;if(status)status.textContent="PDF oluşturulamadı: "+(err&&err.message?err.message:"Tekrar deneyin.");console.error("Mobil dilekçe PDF hatası:",err);});};</scr' + 'ipt>' +
