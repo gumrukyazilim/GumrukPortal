@@ -1,5 +1,5 @@
 // GümrükPortal Service Worker v5
-const CACHE_NAME = 'gumrukportal-v158';
+const CACHE_NAME = 'gumrukportal-v159';
 
 self.addEventListener('install', event => {
   console.log('[SW] v6 Yüklendi');
