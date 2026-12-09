@@ -16076,6 +16076,16 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         tum[firmaKey] = { tc: tc.trim(), sifre: sifre.trim() };
         localStorage.setItem('gumruk_bilge_giris', JSON.stringify(tum));
         window.bkKartDoldur();
+        // Açık araçta Drive klasörü tanımlıysa kullanıcı "Evrakları Güncelle"ye basmadan arka planda sessizce senkronize et
+        let evrakDurum = String(d.evrak || '').toLocaleLowerCase('tr').trim();
+        let kapali = evrakDurum === 'kapalı' || evrakDurum === 'kapali';
+        if(!kapali && d.evrakLink && typeof window.manuelKlasorTara === 'function') {
+            Promise.resolve().then(function() {
+                if(window._bkAktif && window._bkAktif.d === d) {
+                    return window.manuelKlasorTara(false, { sessiz: true });
+                }
+            });
+        }
     };
 
     // "77.000,00" / "77,000.00" / "77000" → "77000" (kuruş varsa "77000.5")
@@ -16226,9 +16236,26 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
                 degisti = true;
             });
             if(ekKayit) Object.keys(ekKayit).forEach(function(k) {
-                if(k === 'taranmisEvraklar') kayit.taranmisEvraklar = Object.assign({}, kayit.taranmisEvraklar || {}, ekKayit[k]);
-                else kayit[k] = ekKayit[k];
-                degisti = true;
+                if(k === 'taranmisEvraklar') {
+                    kayit.taranmisEvraklar = Object.assign({}, kayit.taranmisEvraklar || {}, ekKayit[k]);
+                    degisti = true;
+                } else if(k === 'evrakler' && ekKayit[k] && typeof ekKayit[k] === 'object') {
+                    let ev = Object.assign({}, kayit.evrakler || {});
+                    Object.keys(ekKayit[k]).forEach(function(tip) {
+                        let yeniV = ekKayit[k][tip], eskiV = ev[tip];
+                        if(tip === 'TSE') {
+                            let eskiN = eskiV === true ? 2 : (parseInt(eskiV, 10) || 0);
+                            let yeniN = yeniV === true ? 2 : (parseInt(yeniV, 10) || 0);
+                            if(yeniN > eskiN) { ev.TSE = yeniN; degisti = true; }
+                        } else if(yeniV === true && eskiV !== false && eskiV !== true) {
+                            ev[tip] = true; degisti = true;
+                        }
+                    });
+                    kayit.evrakler = ev;
+                } else {
+                    kayit[k] = ekKayit[k];
+                    degisti = true;
+                }
             });
         };
         uygula(arac);
@@ -16249,8 +16276,13 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
                 transfer = Object.assign({}, transfer, { not: String(metin).trim().substring(0, 500), bilgeBankaKodu: transfer.bilgeBankaKodu || (kod12 ? kod12[0] : '') });
             }
         }
-        if(window.aracVerisiBirlestir(arac, ek || {}, transfer ? [transfer] : [], false)) {
-            window.saveData && window.saveData('decl');
+        let ekRozet = {};
+        if(transfer && ((transfer.belgeId && /\d{4,}/.test(String(transfer.belgeId))) || (transfer.not && /\b\d{6,}\b/.test(String(transfer.not))))) ekRozet.T_ID = true;
+        if(ek && ek.atrNo && String(ek.atrNo).trim()) ekRozet.ATR = true;
+        if(ek && ek.tseBelgeNo && String(ek.tseBelgeNo).trim()) ekRozet.TSE = 2;
+        if(ek && ((ek.btkYaziNo && String(ek.btkYaziNo).trim()) || /^\d{15}$/.test(String(ek.imei || '').trim()))) ekRozet.IMEI = true;
+        if(window.aracVerisiBirlestir(arac, ek || {}, transfer ? [transfer] : [], false, Object.keys(ekRozet).length ? { evrakler: ekRozet } : null)) {
+            if(typeof window.saveData === 'function') { window.saveData('decl'); window.saveData('firm'); }
         }
         return transfer;
     };
@@ -17153,6 +17185,18 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
             if(window.EvrakCikarici && evrakCikarimlari.some(function(x) { return x && x.length; }))
                 ekEvrakAlanlari.evrakAlanlari = window.EvrakCikarici.birlestir(arac.evrakAlanlari, evrakCikarimlari, window.formatTRDate ? window.formatTRDate(new Date()) : new Date().toLocaleDateString('tr-TR'), { sifirla: tumunuOku });
         } catch(e) {}
+        // Ana tablo rozetlerini (evrakler.*) gerçek okunan evraklarla senkronize et (sıfır tahmin; T_ID yalnız gerçek transferle!)
+        let rozetGuncelle = {};
+        let doluStr = function(v) { let s = String(v == null ? '' : v).trim(); return !!s && !/^[-–—]+$/.test(s); };
+        let navlunTutarN = parseFloat(String(alanlar.navlunTutar || arac.navlunTutar || '').replace(',', '.'));
+        if(doluStr(alanlar.atrNo) || doluStr(arac.atrNo)) rozetGuncelle.ATR = true;
+        if(Object.keys(cocKlasor).length || Object.keys(cocTr).length || doluStr(arac.cocText)) rozetGuncelle.COC = true;
+        if(doluStr(alanlar.tseBelgeNo) || doluStr(arac.tseBelgeNo)) rozetGuncelle.TSE = 2;
+        if(doluStr(alanlar.btkYaziNo) || doluStr(arac.btkYaziNo) || /^\d{15}$/.test(String(alanlar.imei || arac.imei || '').trim())) rozetGuncelle.IMEI = true;
+        if(transferler.some(function(t) { return t && doluStr(t.belgeId); }) || (window.bkGecerliTransferIdVar && window.bkGecerliTransferIdVar(arac))) rozetGuncelle.T_ID = true;
+        if(navlunFatura || doluStr(alanlar.navlunFaturaNo) || doluStr(arac.navlunFaturaNo) || (!isNaN(navlunTutarN) && navlunTutarN > 0)) rozetGuncelle.N_FATURA = true;
+        if(rapor.bulunan.some(function(b) { return /→\s*RAPOR\b|ULM|UYGUNLUK\s*RAPORU|TSE\s*ONAY/i.test(b); })) rozetGuncelle.ONAY = true;
+        if(Object.keys(rozetGuncelle).length) ekEvrakAlanlari.evrakler = rozetGuncelle;
         window.aracVerisiBirlestir(arac, alanlar, transferler, true, Object.assign(tasimaBelgesi ? { tasimaBelgesiVar: true } : {}, ekEvrakAlanlari, {
             taranmisEvraklar: taranan,
             evrakTaramaTarihi: window.formatTRDate ? window.formatTRDate(new Date()) : new Date().toLocaleDateString('tr-TR')
@@ -17164,34 +17208,51 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         return rapor;
     };
 
-    window.manuelKlasorTara = async function(tumunuOku) {
+    window.manuelKlasorTara = async function(tumunuOku, secenek) {
         let a = window._bkAktif;
-        if(!a) return;
+        if(!a || !a.d) return;
+        let sessiz = !!(secenek && secenek.sessiz);
+        let hedefArac = a.d;
+        let hedefSasi = String(hedefArac.sasi || '').toUpperCase();
+        window._bkOtoTaramaAktif = window._bkOtoTaramaAktif || {};
+        if(sessiz && hedefSasi && window._bkOtoTaramaAktif[hedefSasi]) return;
+        if(hedefSasi) window._bkOtoTaramaAktif[hedefSasi] = true;
         let btn = document.getElementById('bk-tara-btn');
         let durum = document.getElementById('bk-tara-durum');
-        let yaz = function(m, renk) { if(durum) { durum.textContent = m; durum.style.color = renk || ''; } };
-        if(btn) btn.disabled = true;
+        let ayniKartta = function() { return !!(window._bkAktif && window._bkAktif.d === hedefArac); };
+        let yaz = function(m, renk) {
+            let el = document.getElementById('bk-tara-durum') || durum;
+            if(el && ayniKartta()) { el.textContent = m; el.style.color = renk || ''; }
+        };
+        if(btn && !sessiz) btn.disabled = true;
+        if(sessiz) yaz('🔄 Klasör senkronize ediliyor...', 'var(--text-muted)');
         try {
-            let r = await window.aracTumEvraklariniCozumle(a.d, yaz, tumunuOku === true);
-            window.bkKartDoldur();
-            let ozet = r.okunan ? ('✅ ' + r.okunan + ' yeni evrak okundu' + (r.bulunan.length ? ': ' + r.bulunan.join(', ') : '')) : '✅ Klasörde yeni evrak yok';
+            let r = await window.aracTumEvraklariniCozumle(hedefArac, function(m) {
+                yaz(sessiz ? ('🔄 Klasör senkronize ediliyor… ' + m) : m, sessiz ? 'var(--text-muted)' : '');
+            }, tumunuOku === true);
+            if(ayniKartta()) window.bkKartDoldur();
+            let ozet = r.okunan
+                ? ('✅ ' + r.okunan + ' yeni evrak okundu' + (r.bulunan.length ? ': ' + r.bulunan.join(', ') : ''))
+                : (sessiz ? '✅ Klasör güncel' : '✅ Klasörde yeni evrak yok');
             if(r.atrBilgi && (r.atrBilgi.atrNo || r.atrBilgi.atrTarih)) {
                 ozet += ' · 📜 A.TR: ' + [r.atrBilgi.atrNo, r.atrBilgi.atrTarih].filter(Boolean).join(' / ');
             }
             if(r.uyarilar && r.uyarilar.length) {
                 ozet += ' · ⚠️ ' + r.uyarilar.join(' | ');
                 yaz(ozet, '#d97706');
-                if(typeof window.showToast === 'function') window.showToast('⚠️ ' + r.uyarilar[0], 'warning');
+                if(!sessiz && typeof window.showToast === 'function') window.showToast('⚠️ ' + r.uyarilar[0], 'warning');
             } else if(r.hatalar.length) {
                 ozet += ' · ⚠️ Okunamayan: ' + r.hatalar.join(', ');
                 yaz(ozet, '#d97706');
             } else {
                 yaz(ozet);
             }
+            return r;
         } catch(e) {
-            yaz('❌ ' + e.message, '#dc2626');
+            yaz((sessiz ? '⚠️ Klasör senkronize edilemedi: ' : '❌ ') + e.message, sessiz ? '#d97706' : '#dc2626');
         } finally {
-            if(btn) btn.disabled = false;
+            if(hedefSasi && window._bkOtoTaramaAktif) delete window._bkOtoTaramaAktif[hedefSasi];
+            if(btn && !sessiz) btn.disabled = false;
         }
     };
 
@@ -17374,14 +17435,28 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         window.bkDenetimKaydet({ denetimOnaylari: o });
     };
 
+    // Gerçek transfer / dekont belgesi veya bu beyannameye özel geçerli Transfer ID / Ref No kontrolü.
+    // Firma kaydındaki varsayılan banka bilgisi (bilgeBankaKodu) ASLA geçerli transfer sayılmaz!
+    window.bkGecerliTransferIdVar = function(d) {
+        if(!d) return false;
+        let trs = Array.isArray(d.transferler) ? d.transferler : [];
+        return trs.some(function(t) {
+            if(!t || typeof t !== 'object') return false;
+            let bid = String(t.belgeId || '').replace(/\s+/g, '').trim();
+            if(bid && !/^[-–—]+$/.test(bid) && /\d{4,}/.test(bid)) return true;
+            let not = String(t.not || '').trim();
+            if(not && !/^[-–—]+$/.test(not) && /\b\d{6,}\b/.test(not)) return true;
+            return false;
+        });
+    };
+
     window.bkEvrakKontrol = function(d) {
-        let dolu = function(v) { return v != null && String(v).trim() !== ''; };
-        let tr = (d.transferler || []).find(function(t) { return t.belgeId && t.bilgeBankaKodu; });
+        let dolu = function(v) { return v != null && String(v).trim() !== '' && !/^[-–—]+$/.test(String(v).trim()); };
         return [
             { id: 'chk-fatura',   ok: dolu(d.faturaNo) && dolu(d.fatura) },
             // Özet beyan / MRN no ya da klasörde okunmuş taşıma belgesi (T1/T2, CMR, özet beyan) yeterli
             { id: 'chk-mrn',      ok: dolu(d.mrnNo) || dolu(d.ozetBeyan) || dolu(d.mrn) || !!d.tasimaBelgesiVar },
-            { id: 'chk-transfer', ok: !!tr || (dolu(d.bilgeBankaKodu) && (d.transferler || []).some(function(t) { return dolu(t.belgeId); })) },
+            { id: 'chk-transfer', ok: window.bkGecerliTransferIdVar(d) },
             { id: 'chk-tse',      ok: dolu(d.tseBelgeNo) },
             { id: 'chk-btk',      ok: dolu(d.btkYaziNo) },
             { id: 'chk-atr',      ok: dolu(d.atrNo) }
@@ -17894,8 +17969,10 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         yaz('bk-btk', window.bkBtkNo(d.btkYaziNo));
         yaz('bk-imei', d.imei || d.brut);
 
-        // 28. kutu banka + transferler (yalnızca gerçekten kayıtlı, tekil transferler)
+        // 28. kutu banka + transferler (SIFIR TAHMİN: transfer formu/dekont yoksa firma bankası otomatik DOLDURULMAZ)
         let transferler = window.bkTransferTekil(d.transferler);
+        let gercekTransferVar = (window.bkGecerliTransferIdVar && window.bkGecerliTransferIdVar(d)) ||
+            transferler.some(function(t) { return t && (t.belgeId || t.eftKodu || t.bankaAdi || t.tutar); });
         let son = transferler.slice().reverse().find(function(t) { return t.bankaAdi || t.eftKodu; }) || (transferler.length ? transferler[transferler.length - 1] : null);
         let transferKodu = '';
         transferler.some(function(t) {
@@ -17903,28 +17980,11 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
                 : [t.belgeId, t.bankaAdi, t.subeAdi, t.not].join(' ').match(/(?:^|\D)(\d{12})(?!\d)/);
             if(m) { transferKodu = m[m.length - 1]; return true; }
         });
-        let bankaKod = d.bilgeBankaKodu || transferKodu || (son && son.bilgeBankaKodu) || '';
-        let firmaYedek = false, firmaBankaAd = '';
-        if(!bankaKod && !(son && son.eftKodu)) {
-            // Bu araçta transfer bilgisi yoksa: firma sabitindeki banka, o da yoksa firmanın en son kayıtlı transferinin bankası
-            bankaKod = String(sab.bilgeBankaKodu || '').replace(/\D/g, '');
-            if(!bankaKod) {
-                let fk = window.bkFirmaAnahtari ? window.bkFirmaAnahtari(d.firma) : '';
-                let kayitlar = (window.declarationsData || []).slice();
-                Object.keys(window.firmData || {}).forEach(function(f) { kayitlar = kayitlar.concat(window.firmData[f] || []); });
-                kayitlar.forEach(function(k) {
-                    if(!k || k === d || !fk || window.bkFirmaAnahtari(k.firma) !== fk) return;
-                    let kod = String(k.bilgeBankaKodu || '').replace(/\D/g, '');
-                    let ad = '';
-                    (k.transferler || []).forEach(function(t) {
-                        let x = String((t && t.bilgeBankaKodu) || '').replace(/\D/g, '');
-                        if(x.length === 12 && (!kod || x === kod)) { kod = x; ad = [t.bankaAdi, t.subeAdi].filter(Boolean).join(' — '); }
-                    });
-                    if(kod.length === 12) { bankaKod = kod; firmaBankaAd = ad; }
-                });
-            }
-            firmaYedek = !!bankaKod;
-        }
+        let sabBankaKod = String(sab.bilgeBankaKodu || '').replace(/\D/g, '');
+        let kayitliKod = String(d.bilgeBankaKodu || '').replace(/\D/g, '');
+        // Eski "(firma kaydından)" hatasıyla transfer yokken sızan firma banka kodunu transfer varmış gibi gösterme
+        let sizmisFirmaKodu = !gercekTransferVar && !d.banka28Kilit && !d.bilgeBankaKoduManuel && sabBankaKod && kayitliKod === sabBankaKod;
+        let bankaKod = (sizmisFirmaKodu ? '' : kayitliKod) || transferKodu || (son && son.bilgeBankaKodu) || '';
         let ilVarsayilan = !!(son && son.ilVarsayilan && bankaKod === son.bilgeBankaKodu);
         if(!bankaKod && son && son.eftKodu && son.subeKodu) {
             let il = window.bkIlKoduMetinden((son.subeAdi || '') + ' ' + (son.bankaAdi || ''));
@@ -17933,11 +17993,17 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         }
         let bkEl = document.getElementById('bk-bilge-banka-kod');
         if(bkEl) {
+            let firmaOneriBtn = (!bankaKod && !gercekTransferVar && sabBankaKod)
+                ? ' <button type="button" class="copy-btn no-print" style="font-size:10px;opacity:0.85;" title="Yalnız tıklarsanız firmanın varsayılan banka kodunu doldurur (otomatik yazılmaz)" onclick="window.bkFirmaBankasiUygula(\'' + esc(sabBankaKod) + '\')">🏦 Firma bankasını uygula</button>'
+                : '';
+            let eksikNot = (!bankaKod && !gercekTransferVar)
+                ? ' <span class="no-print" style="font-size:10px;color:var(--text-muted);font-family:inherit;">Transfer formu bekleniyor</span>'
+                : '';
             bkEl.innerHTML = duz('bk-banka-kod-val', bankaKod, '12 hane') + kopyaBtn(bankaKod) +
                 (ilVarsayilan ? ' <span class="no-print" style="font-size:10px;color:var(--warning);font-family:inherit;" title="Şube adında il bulunamadı; il kodu Bursa (016) varsayıldı">(il: 016 varsayılan)</span>' : '') +
-                (firmaYedek ? ' <span class="no-print" style="font-size:10px;color:var(--warning);font-family:inherit;" title="Bu araçta transfer formu bulunamadı; firmanın kayıtlı bankası kullanıldı">(firma kaydından)</span>' : '');
+                eksikNot + firmaOneriBtn;
         }
-        let cozulen = window.cozumleBilgeBankaKodu(bankaKod);
+        let cozulen = bankaKod ? window.cozumleBilgeBankaKodu(bankaKod) : null;
         let sonBanka = son ? [son.bankaAdi, son.subeAdi].filter(Boolean).join(' — ') : '';
         if(window.bkKod12Bul(sonBanka) && window.bkKod12Bul(sonBanka) === sonBanka.replace(/\D/g, '')) sonBanka = '';
         let bankaAdEl = document.getElementById('bk-banka-ad');
@@ -17948,7 +18014,7 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         else if(cozulen && cozulen.bankaAdi) banka28 = window.bkBankaTemizle(cozulen.bankaAdi) + ' — ' + bankaKod.slice(4, 9);
         if(d.banka28Kilit && window.bkKilitBul(d)) banka28 = d.banka28Kilit;
         banka28 = String(banka28 || '').replace(/\s*[—–-]?\s*BANKA\s*ŞUBES[İI]\s*$/i, '');
-        if(bankaAdEl) bankaAdEl.textContent = banka28 || firmaBankaAd || '-';
+        if(bankaAdEl) bankaAdEl.textContent = banka28 || '-';
         let lst = document.getElementById('bk-transfer-listesi');
         if(lst) {
             lst.innerHTML = '<div class="byn-grid" id="bk-tr-grid" style="border-top:none;">' +
@@ -18134,12 +18200,17 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
                 if(teknik[t] || k.tseSablon['tse-' + t]) k.tseSablon['tse-' + t] = teknik[t];
             });
             k.bilgeBankaKodu = kod;
+            k.bilgeBankaKoduManuel = !!kod;
             k.transferler = window.bkTransferTekil(transferler);
+            if(window.bkGecerliTransferIdVar && window.bkGecerliTransferIdVar(k)) {
+                k.evrakler = Object.assign({}, k.evrakler || {});
+                if(k.evrakler.T_ID !== false) k.evrakler.T_ID = true;
+            }
         };
         uygula(d);
         (window.declarationsData || []).forEach(uygula);
         Object.keys(window.firmData || {}).forEach(function(f) { (window.firmData[f] || []).forEach(uygula); });
-        window.saveData && window.saveData('decl');
+        if(typeof window.saveData === 'function') { window.saveData('decl'); window.saveData('firm'); }
         window.bkKartDoldur();
         let durum = document.getElementById('bk-tara-durum');
         if(durum) durum.textContent = '💾 Kart üzerindeki teknik bilgiler, faturalar, A.TR, banka kodu ve transferler araca kaydedildi.';
@@ -18297,6 +18368,20 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         });
     };
 
+    // Yalnız kullanıcı açıkça "Firma bankasını uygula" butonuna tıklarsa 28. kutu kodunu doldurur (otomatik çalışmaz)
+    window.bkFirmaBankasiUygula = function(kod12) {
+        let el = document.getElementById('bk-banka-kod-val');
+        if(!el || !kod12) return;
+        el.textContent = String(kod12).replace(/\D/g, '').slice(0, 12);
+        let c = window.cozumleBilgeBankaKodu ? window.cozumleBilgeBankaKodu(el.textContent) : null;
+        let ad = document.getElementById('bk-banka-ad');
+        if(ad && c && c.bankaAdi) {
+            ad.textContent = !/^Şube:/.test(c.subeAdi || '')
+                ? window.bkBanka28Ad(c.bankaAdi, el.textContent.slice(4, 9), c.subeAdi)
+                : window.bkBankaTemizle(c.bankaAdi) + ' — ' + el.textContent.slice(4, 9);
+        }
+    };
+
     window.openBeyannameKart = async function(idx, ctx) {
         let d = null;
         if(ctx === 'decl') d = window.declarationsData[idx];
@@ -18331,6 +18416,16 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
             window.saveData && window.saveData('decl');
         }
         window.bkKartDoldur();
+        // Açık araçta Drive klasörü tanımlıysa kullanıcı "Evrakları Güncelle"ye basmadan arka planda sessizce senkronize et
+        let evrakDurum = String(d.evrak || '').toLocaleLowerCase('tr').trim();
+        let kapali = evrakDurum === 'kapalı' || evrakDurum === 'kapali';
+        if(!kapali && d.evrakLink && typeof window.manuelKlasorTara === 'function') {
+            Promise.resolve().then(function() {
+                if(window._bkAktif && window._bkAktif.d === d) {
+                    return window.manuelKlasorTara(false, { sessiz: true });
+                }
+            });
+        }
     };
 
     // ─── ANA AÇMA FONKSİYONU ─────────────────────────────────────────────
@@ -19311,6 +19406,44 @@ window.renderFirmDetails=function(fn){window.currentFirm=fn.replace(/&quot;/g,'"
         'EU':   ['ATR', 'COC', 'ONAY', 'TSE', 'IMEI', 'T_ID']                    // COO, EORI ve ART44 gizli
     };
 
+    // Ana tablo rozet değerlendiricisi:
+    // - Kullanıcı rozeti açıkça false (eksik) yaptıysa ona uyulur.
+    // - T_ID: yalnızca gerçek transfer belgesi / geçerli Transfer ID varsa VEYA kullanıcı elle işaretlediyse yeşil.
+    //   Firma kaydındaki varsayılan banka bilgisi (bilgeBankaKodu) ASLA T_ID'yi yeşil yapmaz.
+    // - N_FATURA / ATR / IMEI / COC: Firebase bayrağı true ise VEYA araç kaydında ilgili belge verisi okunduysa yeşil.
+    window.bkAnaTabloRozetTamam = function(d, tip) {
+        if(!d || !tip) return false;
+        let ev = d.evrakler || {};
+        let val = ev[tip];
+        if(val === false) return false;
+        let dolu = function(v) { let s = String(v == null ? '' : v).trim(); return !!s && !/^[-–—]+$/.test(s); };
+        if(tip === 'T_ID') {
+            if(window.bkGecerliTransferIdVar && window.bkGecerliTransferIdVar(d)) return true;
+            if(val === true) {
+                if(d.evraklerManuel && d.evraklerManuel.T_ID === true) return true;
+                // Transfer formu yokken yalnızca firma varsayılan bankası yüzünden sahte yeşil olmamalı
+                let sab = (window.BEYANNAME_FIRMA_SABITLERI && window.bkFirmaAnahtari) ? (window.BEYANNAME_FIRMA_SABITLERI[window.bkFirmaAnahtari(d.firma)] || {}) : {};
+                let sabKod = String(sab.bilgeBankaKodu || '').replace(/\D/g, '');
+                let kod = String(d.bilgeBankaKodu || '').replace(/\D/g, '');
+                if(sabKod && kod === sabKod && !d.bilgeBankaKoduManuel) return false;
+                return false;
+            }
+            return false;
+        }
+        if(val === true) return true;
+        if(tip === 'N_FATURA') {
+            let nt = parseFloat(String(d.navlunTutar || '').replace(',', '.'));
+            return dolu(d.navlunFaturaNo) || (!isNaN(nt) && nt > 0);
+        }
+        if(tip === 'ATR') return dolu(d.atrNo);
+        if(tip === 'IMEI') return dolu(d.btkYaziNo) || /^\d{15}$/.test(String(d.imei || '').trim());
+        if(tip === 'COC') {
+            let ts = d.tseSablon || {};
+            return dolu(d.cocText) || (dolu(ts['tse-tipOnayNo']) && dolu(ts['tse-motorGucu']));
+        }
+        return false;
+    };
+
     // ===== DİNAMİK ROZET RENDER MOTORU (KAPALI DOSYA GİZLEME EKLENDİ) =====
 window.renderEvrakBadges = function(d, idx, ctx) {
     if(!d) return '';
@@ -19374,7 +19507,7 @@ window.renderEvrakBadges = function(d, idx, ctx) {
             gosterilenBadgeSayisi++;
         } else {
             // Diğer rozetler: Boolean mantığı — TAMAM olanlar da yeşil olarak gösterilsin (geri alınabilir)
-            let tamam = evrakDurumlari[tip] === true;
+            let tamam = window.bkAnaTabloRozetTamam ? window.bkAnaTabloRozetTamam(d, tip) : (evrakDurumlari[tip] === true);
             let cls = tamam ? 'tamam' : 'eksik';
             let durumMetin = tamam ? 'Tamam' : 'Eksik';
             html += '<span class="evrak-badge ' + cls + '" onclick="event.stopPropagation(); window.toggleEvrakDurum(\'' + tip + '\', ' + idx + ', \'' + ctx + '\')" title="' + gosterilenMetin + ': ' + durumMetin + ' — Tıkla">' + gosterilenMetin + '</span>';
@@ -19415,13 +19548,15 @@ window.renderEvrakBadges = function(d, idx, ctx) {
             d.evrakler['TSE'] = yeniDeger;
         } else {
             // Diğer rozetler: Boolean toggle — kazara dokunmayı önlemek için onay
-            let mevcut = d.evrakler[tip] === true;
+            let mevcut = window.bkAnaTabloRozetTamam ? window.bkAnaTabloRozetTamam(d, tip) : (d.evrakler[tip] === true);
             let etiket = (tip === 'N_FATURA') ? 'N.FATURA' : tip;
             let soru = mevcut
                 ? etiket + ' evrağını tekrar EKSİK olarak işaretle?'
                 : etiket + ' evrağını TAMAMLANDI olarak işaretle?';
             if(!confirm(soru)) return;
             d.evrakler[tip] = !mevcut;
+            if(!d.evraklerManuel) d.evraklerManuel = {};
+            d.evraklerManuel[tip] = !mevcut;
         }
         
         // FirmData'da da güncelle (senkronizasyon)
@@ -19431,6 +19566,10 @@ window.renderEvrakBadges = function(d, idx, ctx) {
                     if(fd && fd.sasi === d.sasi) {
                         if(!fd.evrakler) fd.evrakler = {};
                         fd.evrakler[tip] = d.evrakler[tip];
+                        if(tip !== 'TSE') {
+                            if(!fd.evraklerManuel) fd.evraklerManuel = {};
+                            fd.evraklerManuel[tip] = d.evrakler[tip];
+                        }
                     }
                 });
             });
@@ -19439,6 +19578,10 @@ window.renderEvrakBadges = function(d, idx, ctx) {
                 if(dd && dd.sasi === d.sasi) {
                     if(!dd.evrakler) dd.evrakler = {};
                     dd.evrakler[tip] = d.evrakler[tip];
+                    if(tip !== 'TSE') {
+                        if(!dd.evraklerManuel) dd.evraklerManuel = {};
+                        dd.evraklerManuel[tip] = d.evrakler[tip];
+                    }
                 }
             });
         }
