@@ -20601,6 +20601,7 @@ window._cocTrBackfill = (function() {
         //    a) "{imal_tarihi} {tip_onay_tarihi} tarihinde yayımlanan" (Lamborghini stil)
         //    b) "Produktionsdatum des Fahrg: YYYY-MM-DD" (German fallback)
         //    c) "üretim tarihi: DD.MM.YYYY" (Turkish etiketli)
+        //    d) Amerikan / Article 44-45 etiketi: "MFD BY ... 05/26" → "01.05.2026" (ISO: "2026-05-01")
         var imalMatch =
               text.match(/(\d{2}\.\d{2}\.\d{4})\s+\d{2}\.\d{2}\.\d{4}\s+tarihinde\s+yayımlanan/i)
            || text.match(/üretim\s+tarihi[\s:]+(\d{2}\.\d{2}\.\d{4})/i)
@@ -20612,6 +20613,26 @@ window._cocTrBackfill = (function() {
             } else {
                 result['tse-imalTarihi'] = trToIsoDate(imalMatch[1]);
             }
+        } else {
+            var etiketMmYy = (function(raw) {
+                var s = String(raw || '').replace(/\r/g, '');
+                var re = /(?:MFD\.?\s*(?:BY)?|DATE\s*OF\s*MFR\.?|DATE\s*OF\s*MANUFACTURE|MANUFACTURED\s*(?:BY|ON|DATE)?|BUILD\s*DATE|PROD(?:UCTION)?\.?\s*DATE)[^\n]{0,120}(?:\n[^\n]{0,120}){0,2}/gi;
+                var m;
+                while ((m = re.exec(s))) {
+                    var win = m[0];
+                    var mShort = win.match(/(?:^|[^\d./-])(0?[1-9]|1[0-2])\s*[\/-]\s*(2\d|3[0-5])(?![\d./-])/);
+                    if (mShort) {
+                        var mm = Number(mShort[1]), yy = Number(mShort[2]);
+                        if (mm >= 1 && mm <= 12 && yy >= 20 && yy <= 35) {
+                            return '20' + ('0' + yy).slice(-2) + '-' + ('0' + mm).slice(-2) + '-01';
+                        }
+                    }
+                    var mFull = win.match(/(?:^|[^\d./-])(0?[1-9]|1[0-2])\s*[\/.-]\s*(20(?:2\d|3[0-5]))(?![\d./-])/);
+                    if (mFull) return mFull[2] + '-' + ('0' + Number(mFull[1])).slice(-2) + '-01';
+                }
+                return '';
+            })(text);
+            if (etiketMmYy) result['tse-imalTarihi'] = etiketMmYy;
         }
 
         // 5) Varyant — "Varyant <değer>" (tek token, newline'da dur)

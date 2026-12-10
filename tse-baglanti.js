@@ -110,6 +110,7 @@ window.TSE = {
                 const result = await tsePaketJsonp(arac);
                 if (!result || !result.success) throw new Error(result && result.error || 'Bulut işlemi tamamlanamadı.');
                 if (!Array.isArray(result.files) || !['apm','tse','ulm','egzoz'].every(type=>result.files.some(file=>file.type===type&&file.url))) throw new Error('Bulut yanıtında zorunlu APM, TSE Tutanağı, ULM ve Egzoz PDF belgelerinden biri eksik.');
+                if (result.imalTarihi) tseImalTarihiPortalYaz_(key, result.imalTarihi);
                 tsePaketSonucGoster(result);
                 return result;
             } catch (err) {
@@ -156,6 +157,45 @@ function tsePaketJsonp(arac) {
         document.head.appendChild(script);
     });
 }
+function tseImalTarihiIso_(val) {
+    const s = String(val || '').trim();
+    if (!s) return '';
+    const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (iso) return s;
+    const tr = s.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
+    if (tr) return tr[3] + '-' + tr[2] + '-' + tr[1];
+    const mmyy = s.match(/^(0?[1-9]|1[0-2])\s*[\/-]\s*(2\d|3[0-5])$/);
+    if (mmyy) return '20' + mmyy[2] + '-' + ('0' + Number(mmyy[1])).slice(-2) + '-01';
+    return '';
+}
+function tseImalTarihiPortalYaz_(sasi, trTarih) {
+    const iso = tseImalTarihiIso_(trTarih);
+    const tr = iso ? (iso.slice(8, 10) + '.' + iso.slice(5, 7) + '.' + iso.slice(0, 4)) : '';
+    const vin = String(sasi || '').trim().toUpperCase();
+    if (!iso || !vin) return false;
+    let degisti = false;
+    const inp = typeof document !== 'undefined' && document.getElementById ? document.getElementById('tse-imalTarihi') : null;
+    if (inp && !String(inp.value || '').trim()) { inp.value = iso; degisti = true; }
+    const guncelle = function(arr) {
+        if (!Array.isArray(arr)) return;
+        arr.forEach(function(r) {
+            if (!r || String(r.sasi || '').trim().toUpperCase() !== vin) return;
+            r.tseSablon = r.tseSablon || {};
+            if (!String(r.tseSablon['tse-imalTarihi'] || '').trim()) { r.tseSablon['tse-imalTarihi'] = iso; degisti = true; }
+            if (!String(r.imalTarihi || '').trim()) { r.imalTarihi = tr; degisti = true; }
+        });
+    };
+    guncelle(window.declarationsData);
+    if (window.firmData && typeof window.firmData === 'object') {
+        Object.keys(window.firmData).forEach(function(k) { guncelle(window.firmData[k]); });
+    }
+    if (degisti) {
+        try { if (typeof window.saveData === 'function') window.saveData(); } catch (_) {}
+    }
+    return degisti;
+}
+window.tseImalTarihiPortalYaz_ = tseImalTarihiPortalYaz_;
+
 function tsePaketSonucGoster(result) {
     let box=document.getElementById('tse-3lu-paket-sonuc');
     if(!box) {
@@ -177,7 +217,17 @@ function tsePaketSonucGoster(result) {
         const url=new URL(file.url);if(url.protocol!=='https:'||!['drive.google.com','docs.google.com'].includes(url.hostname))throw new Error('Geçersiz belge bağlantısı.');
         const a=document.createElement('a');a.href=url.href;a.target='_blank';a.rel='noopener noreferrer';a.textContent=file.name;a.style.cssText='display:block;margin-top:8px;color:#1d4ed8;font-weight:700;';box.appendChild(a);
     });
-    if(result.fuel){const p=document.createElement('div');p.textContent='Yakıt: '+result.fuel+(result.yakitTahrik?' ('+result.yakitTahrik+')':'')+' · GTİP: '+result.gtip;box.appendChild(p);}
+    if(result.cocTr&&result.cocTr.url&&result.cocTr.name){
+        try{
+            const u=new URL(result.cocTr.url);
+            if(u.protocol==='https:'&&['drive.google.com','docs.google.com'].includes(u.hostname)){
+                const a=document.createElement('a');a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';
+                a.textContent=(result.cocTr.yenidenUretildi?'🇹🇷 Üretilen Türkçe CoC: ':'🇹🇷 Hazır Türkçe CoC: ')+result.cocTr.name;
+                a.style.cssText='display:block;margin-top:8px;color:#0f766e;font-weight:700;';box.appendChild(a);
+            }
+        }catch(_){}
+    }
+    if(result.fuel){const p=document.createElement('div');p.textContent='Yakıt: '+result.fuel+(result.yakitTahrik?' ('+result.yakitTahrik+')':'')+' · GTİP: '+result.gtip+(result.imalTarihi?' · İmal Tarihi: '+result.imalTarihi:'');box.appendChild(p);}
     // Orijinal CoC ↔ CoC_TR çapraz kontrolü: uyumsuzluk kırmızı kutuda, kontrol yapılamadıysa gri bilgi satırı.
     (result.caprazUyarilar||[]).forEach(function(u){
         const uyumsuz=result.caprazKontrol&&result.caprazKontrol.durum==='uyumsuz'&&/^⚠️/.test(u);
@@ -721,8 +771,26 @@ function tsePaketSonucGoster(result) {
         if (ind) satir.appendChild(link(ind, "⬇ İndir", "#0f766e"));
         box.appendChild(satir);
       });
+      if (res.imalTarihi && res.sasi) tseImalTarihiPortalYaz_(res.sasi, res.imalTarihi);
+      if (res.cocTr && res.cocTr.url && res.cocTr.name) {
+        try {
+          const cu = new URL(res.cocTr.url);
+          if (cu.protocol === "https:" && ["drive.google.com", "docs.google.com"].includes(cu.hostname)) {
+            const cSatir = document.createElement("div");
+            cSatir.style.cssText = "display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;margin-top:6px;border:1px solid #99f6e4;background:#f0fdfa;border-radius:10px;";
+            const cAd = document.createElement("div"); cAd.style.cssText = "flex:1;min-width:160px;";
+            const cb = document.createElement("strong"); cb.textContent = res.cocTr.yenidenUretildi ? "🇹🇷 Türkçe CoC / Çeviri (Üretildi)" : "🇹🇷 Türkçe CoC / Çeviri (Hazır Dosya)"; cAd.appendChild(cb);
+            const cn = document.createElement("div"); cn.textContent = res.cocTr.name; cn.style.cssText = "font-size:11px;color:#0f766e;"; cAd.appendChild(cn);
+            cSatir.appendChild(cAd);
+            const ca = document.createElement("a"); ca.href = cu.href; ca.target = "_blank"; ca.rel = "noopener noreferrer"; ca.textContent = "Drive'da Aç";
+            ca.style.cssText = "padding:6px 10px;border-radius:8px;font-size:12px;font-weight:700;text-decoration:none;color:#fff;background:#0f766e;";
+            cSatir.appendChild(ca);
+            box.appendChild(cSatir);
+          }
+        } catch (_) {}
+      }
       if (res.folderUrl) { const a = document.createElement("a"); a.href = res.folderUrl; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = "📁 Klasörü aç"; a.style.cssText = "display:inline-block;margin-top:10px;font-weight:700;color:#2563eb;"; box.appendChild(a); }
-      if (res.fuel) { const p = document.createElement("div"); p.textContent = "Yakıt: " + res.fuel + (res.yakitTahrik ? " (" + res.yakitTahrik + ")" : "") + " · GTİP: " + (res.gtip || "-"); p.style.marginTop = "8px"; box.appendChild(p); }
+      if (res.fuel) { const p = document.createElement("div"); p.textContent = "Yakıt: " + res.fuel + (res.yakitTahrik ? " (" + res.yakitTahrik + ")" : "") + " · GTİP: " + (res.gtip || "-") + (res.imalTarihi ? " · İmal Tarihi: " + res.imalTarihi : ""); p.style.marginTop = "8px"; box.appendChild(p); }
       // Orijinal CoC ↔ CoC_TR çapraz kontrolü — Gelen Araçlar paketindeki gösterimle aynı.
       (res.caprazUyarilar || []).forEach(function (u) {
         const uyumsuz = res.caprazKontrol && res.caprazKontrol.durum === "uyumsuz" && /^⚠️/.test(u);
