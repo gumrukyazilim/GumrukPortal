@@ -678,8 +678,9 @@ function tsePaketSonucGoster(result) {
       const oneri = (aday.sasiler || [])[0] || "";
       // Kullanıcı şasiyi elle yazdıysa ezilmez; yalnız boş ya da önceki otomatik değer değiştirilir.
       if (!sasiEl.value || sasiEl.value === H._durum.otomatikSasi) { sasiEl.value = oneri; H._durum.otomatikSasi = oneri; }
+      H._durum.seciliAday = aday;
       H._menseGoster(ov);
-      H._beyanDoldur(ov, true);
+      H._beyanDoldur(ov, true, aday);
       ov.querySelectorAll("[data-hp-aday]").forEach(function (k) {
         const secili = k.getAttribute("data-hp-aday") === aday.id;
         k.style.borderColor = secili ? "#2563eb" : "var(--border,#e2e8f0)";
@@ -812,6 +813,12 @@ function tsePaketSonucGoster(result) {
       return es || ham;
     },
     _tarihIso: function (t) {
+      if (t instanceof Date || (typeof t === "number" && isFinite(t) && t > 100000000000)) {
+        const dt = t instanceof Date ? t : new Date(t);
+        if (!isNaN(dt.getTime())) {
+          return dt.getFullYear() + "-" + ("0" + (dt.getMonth() + 1)).slice(-2) + "-" + ("0" + dt.getDate()).slice(-2);
+        }
+      }
       const s = String(t || "").trim();
       if (!s) return "";
       const iso = s.match(/^(\d{4})[./-](\d{1,2})[./-](\d{1,2})/);
@@ -827,14 +834,18 @@ function tsePaketSonucGoster(result) {
       const kid = String(klasorId || "").trim();
       const sasiGecerli = VIN_RE.test(s);
       if (!sasiGecerli && !kid) return null;
+      const g = typeof globalThis !== "undefined" ? globalThis : window;
+      const decl = window.declarationsData || (g && g.declarationsData);
+      const firm = window.firmData || (g && g.firmData);
+      const gel = window.gelecekData || (g && g.gelecekData);
       const havuz = [];
-      if (Array.isArray(window.declarationsData)) havuz.push.apply(havuz, window.declarationsData);
-      if (window.firmData && typeof window.firmData === "object") {
-        Object.keys(window.firmData).forEach(function (k) {
-          if (Array.isArray(window.firmData[k])) havuz.push.apply(havuz, window.firmData[k]);
+      if (Array.isArray(decl)) havuz.push.apply(havuz, decl);
+      if (firm && typeof firm === "object") {
+        Object.keys(firm).forEach(function (k) {
+          if (Array.isArray(firm[k])) havuz.push.apply(havuz, firm[k]);
         });
       }
-      if (Array.isArray(window.gelecekData)) havuz.push.apply(havuz, window.gelecekData);
+      if (Array.isArray(gel)) havuz.push.apply(havuz, gel);
       const eslesen = havuz.filter(function (x) {
         if (!x || typeof x !== "object") return false;
         const xs = String(x.sasi || x.sasiNo || "").trim().toUpperCase();
@@ -895,17 +906,21 @@ function tsePaketSonucGoster(result) {
       d.textContent = metin || "";
       d.style.color = renk || "var(--text-muted,#64748b)";
     },
-    _beyanDoldur: async function (ov, secimDegisti) {
+    _beyanDoldur: async function (ov, secimDegisti, aday) {
       const el = function (k) { return ov.querySelector('[data-hp="' + k + '"]'); };
       const sasi = el("sasi") ? el("sasi").value : "";
       const kid = (H._durum && H._durum.klasorId) || "";
+      const seciliAday = aday || (H._durum && H._durum.seciliAday) || null;
       const b = H.beyanBul(sasi, kid) || {};
+      const klasorTarihIso = seciliAday && seciliAday.tarih ? H._tarihIso(seciliAday.tarih) : "";
+      const ilkGelis = b.gelis || klasorTarihIso || "";
+      const klasorTarihiKullanildi = !b.gelis && !!klasorTarihIso;
       const portalDoldu = [];
-      if (H._otomatikAlanYaz(ov, "gelis", "otomatikGelis", b.gelis || "", !!secimDegisti)) portalDoldu.push("Geliş tarihi");
+      if (H._otomatikAlanYaz(ov, "gelis", "otomatikGelis", ilkGelis, !!secimDegisti)) portalDoldu.push("Geliş tarihi");
       if (H._otomatikAlanYaz(ov, "ozetBeyan", "otomatikOzetBeyan", b.ozetBeyan || "", !!secimDegisti)) portalDoldu.push("Özet beyan");
       if (H._otomatikAlanYaz(ov, "cikisUlke", "otomatikCikisUlke", b.cikisUlke || "", !!secimDegisti)) portalDoldu.push("İthalat ülkesi");
       if (b.uretildigiUlke) H._otomatikAlanYaz(ov, "uretildigiUlke", "otomatikUretildigiUlke", b.uretildigiUlke, false);
-      const eksikGelis = !(el("gelis") && el("gelis").value);
+      const eksikGelis = !(el("gelis") && el("gelis").value) || klasorTarihiKullanildi;
       const eksikOzet = !(el("ozetBeyan") && el("ozetBeyan").value);
       const eksikUlke = !(el("cikisUlke") && el("cikisUlke").value);
       if (!kid || (!eksikGelis && !eksikOzet && !eksikUlke)) {
@@ -925,13 +940,13 @@ function tsePaketSonucGoster(result) {
         if (driveDoldu.length) {
           H._beyanDurumYaz(ov, "✅ Drive'dan otomatik dolduruldu: " + driveDoldu.join(", ") + " (düzenleyebilirsiniz).", "#15803d");
         } else if (portalDoldu.length) {
-          H._beyanDurumYaz(ov, "✅ Portal kaydından dolduruldu: " + portalDoldu.join(", "), "#15803d");
+          H._beyanDurumYaz(ov, "✅ Otomatik dolduruldu: " + portalDoldu.join(", "), "#15803d");
         } else {
           H._beyanDurumYaz(ov, "", "");
         }
       } catch (_) {
         if (H._durum.bilgiIstek === istek) {
-          H._beyanDurumYaz(ov, portalDoldu.length ? "✅ Portal kaydından dolduruldu: " + portalDoldu.join(", ") : "", portalDoldu.length ? "#15803d" : "");
+          H._beyanDurumYaz(ov, portalDoldu.length ? "✅ Otomatik dolduruldu: " + portalDoldu.join(", ") : "", portalDoldu.length ? "#15803d" : "");
         }
       }
     },

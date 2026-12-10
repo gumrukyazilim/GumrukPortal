@@ -1,5 +1,5 @@
 // GümrükPortal Service Worker v5
-const CACHE_NAME = 'gumrukportal-v166';
+const CACHE_NAME = 'gumrukportal-v167';
 
 self.addEventListener('install', event => {
   console.log('[SW] v6 Yüklendi');
@@ -7,7 +7,7 @@ self.addEventListener('install', event => {
 });
 
 self.addEventListener('activate', event => {
-  console.log('[SW] v166 Aktif');
+  console.log('[SW] v167 Aktif');
   event.waitUntil(
     caches.keys().then(cacheNames => {
       return Promise.all(
@@ -15,9 +15,8 @@ self.addEventListener('activate', event => {
           .filter(name => name !== CACHE_NAME)
           .map(name => caches.delete(name))
       );
-    })
+    }).then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener('fetch', event => {
@@ -42,8 +41,9 @@ self.addEventListener('fetch', event => {
     return;
   }
 
+  const req = /\.(html|js)(\?|$)/i.test(url) ? new Request(event.request, { cache: 'no-cache' }) : event.request;
   event.respondWith(
-    fetch(event.request)
+    fetch(req)
       .then(response => {
         if (response && response.status === 200) {
           const responseClone = response.clone();
