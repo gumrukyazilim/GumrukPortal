@@ -543,6 +543,7 @@ function tsePaketSonucGoster(result) {
         '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
         '<label style="' + etiket + '">Geliş tarihi<input data-hp="gelis" type="date" style="' + girdi + '"></label>' +
         '<label style="' + etiket + '">Özet beyan no<input data-hp="ozetBeyan" type="text" autocomplete="off" style="' + girdi + 'font-family:var(--font-mono,monospace);text-transform:uppercase;"></label></div>' +
+        '<div data-hp="beyanDurum" style="font-size:11px;color:var(--text-muted,#64748b);min-height:14px;"></div>' +
         '<label style="display:flex;gap:8px;align-items:center;font-size:12px;"><input data-hp="vpsPaket" type="checkbox" checked> Önce 4\'lü paketi üret (APM / Egzoz klasöre yazılır)</label>' +
         '<label style="display:flex;gap:8px;align-items:center;font-size:12px;"><input data-hp="vpsTest" type="checkbox"> Test modu — tüm adımlar yapılır, sonunda başvuru İPTAL edilir</label>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
@@ -554,7 +555,7 @@ function tsePaketSonucGoster(result) {
       const el = function (k) { return ov.querySelector('[data-hp="' + k + '"]'); };
       const dl = ov.querySelector("#hizli-paket-firmalar");
       H.firmaListesi().forEach(function (f) { const o = document.createElement("option"); o.value = f; dl.appendChild(o); });
-      H._durum = { klasorId: "", otomatikSasi: "", otomatikFirma: "", ustFirma: "", firmalar: [], araclar: [] };
+      H._durum = { klasorId: "", otomatikSasi: "", otomatikFirma: "", otomatikGelis: "", otomatikOzetBeyan: "", otomatikCikisUlke: "", otomatikUretildigiUlke: "", ustFirma: "", firmalar: [], araclar: [], bilgiIstek: 0 };
       ov.addEventListener("click", function (e) { if (e.target === ov || e.target === el("kapat")) H.kapat(); });
       el("firmaKlasor").addEventListener("change", function () { H._firmaDegisti(ov); });
       el("ara").addEventListener("input", function () { H._listeCiz(ov); });
@@ -678,7 +679,7 @@ function tsePaketSonucGoster(result) {
       // Kullanıcı şasiyi elle yazdıysa ezilmez; yalnız boş ya da önceki otomatik değer değiştirilir.
       if (!sasiEl.value || sasiEl.value === H._durum.otomatikSasi) { sasiEl.value = oneri; H._durum.otomatikSasi = oneri; }
       H._menseGoster(ov);
-      H._beyanDoldur(ov);
+      H._beyanDoldur(ov, true);
       ov.querySelectorAll("[data-hp-aday]").forEach(function (k) {
         const secili = k.getAttribute("data-hp-aday") === aday.id;
         k.style.borderColor = secili ? "#2563eb" : "var(--border,#e2e8f0)";
@@ -803,23 +804,136 @@ function tsePaketSonucGoster(result) {
     },
 
     // ---------- VPS TSE botu ----------
-    // Gelen Araçlar listesinden (yalnız OKUNUR) geliş tarihi ve özet beyanı doldurur; elle yazılanı ezmez.
-    beyanBul: function (sasi) {
-      const s = String(sasi || "").toUpperCase();
-      if (!VIN_RE.test(s)) return null;
-      const d = (window.declarationsData || []).find(function (x) { return x && String(x.sasi || "").toUpperCase().trim() === s; });
-      if (!d) return null;
-      const t = String(d.tarih || "").trim();
-      const m = t.match(/^(\d{2})[./](\d{2})[./](\d{4})/) || t.match(/^(\d{4})-(\d{2})-(\d{2})/);
-      const iso = !m ? "" : (m[1].length === 4 ? m[1] + "-" + m[2] + "-" + m[3] : m[3] + "-" + m[2] + "-" + m[1]);
-      return { gelis: iso, ozetBeyan: String(d.ozetBeyan || "").trim().toUpperCase() };
+    ulkeTemizle: function (v) {
+      const ham = String(v || "").replace(/^\s*\d{2,4}\s*[-—–:]\s*/, "").trim();
+      if (!ham) return "";
+      const hedef = norm(ham);
+      const es = ULKELER.find(function (u) { return norm(u) === hedef; });
+      return es || ham;
     },
-    _beyanDoldur: function (ov) {
+    _tarihIso: function (t) {
+      const s = String(t || "").trim();
+      if (!s) return "";
+      const iso = s.match(/^(\d{4})[./-](\d{1,2})[./-](\d{1,2})/);
+      if (iso) return iso[1] + "-" + ("0" + iso[2]).slice(-2) + "-" + ("0" + iso[3]).slice(-2);
+      const tr = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})/);
+      if (tr) return tr[3] + "-" + ("0" + tr[2]).slice(-2) + "-" + ("0" + tr[1]).slice(-2);
+      return "";
+    },
+    // Açık İşlemler (declarationsData), Firma kayıtları (firmData) ve Gelecek Araçlar (gelecekData) içinde
+    // şasi veya klasör ID ile eşleşen araçlardan geliş tarihi, özet beyan no ve çıkış/menşe ülkesini okur.
+    beyanBul: function (sasi, klasorId) {
+      const s = String(sasi || "").trim().toUpperCase();
+      const kid = String(klasorId || "").trim();
+      const sasiGecerli = VIN_RE.test(s);
+      if (!sasiGecerli && !kid) return null;
+      const havuz = [];
+      if (Array.isArray(window.declarationsData)) havuz.push.apply(havuz, window.declarationsData);
+      if (window.firmData && typeof window.firmData === "object") {
+        Object.keys(window.firmData).forEach(function (k) {
+          if (Array.isArray(window.firmData[k])) havuz.push.apply(havuz, window.firmData[k]);
+        });
+      }
+      if (Array.isArray(window.gelecekData)) havuz.push.apply(havuz, window.gelecekData);
+      const eslesen = havuz.filter(function (x) {
+        if (!x || typeof x !== "object") return false;
+        const xs = String(x.sasi || x.sasiNo || "").trim().toUpperCase();
+        if (sasiGecerli && xs === s) return true;
+        if (kid && String(x.evrakLink || "").indexOf(kid) >= 0) return true;
+        return false;
+      });
+      if (!eslesen.length) return null;
+      let gelis = "", ozetBeyan = "", cikisUlke = "", uretildigiUlke = "";
+      eslesen.forEach(function (d) {
+        if (!gelis) gelis = H._tarihIso(d.gelisTarihi || d.tarih || d.girisTarihi || "");
+        if (!ozetBeyan) {
+          const ham = String(d.ozetBeyan || d.ozetBeyanNo || d.mrnNo || d.mrn || d.t2No || d.tasimaSenetNo || d.tasimaBelgeNo || "").replace(/\s+/g, "").toUpperCase();
+          if (/^[A-Z0-9]{8,30}$/.test(ham)) ozetBeyan = ham;
+        }
+        const ts = d.tseSablon || {};
+        if (!cikisUlke) cikisUlke = H.ulkeTemizle(d.cikisUlke || d.ithalatUlkesi || d.ithalatinYapildigiUlke || ts["tse-ithalatUlkesi"] || "");
+        if (!uretildigiUlke) uretildigiUlke = H.ulkeTemizle(d.uretildigiUlke || d.menseUlke || ts["tse-uretildigiUlke"] || "");
+      });
+      if (!gelis && !ozetBeyan && !cikisUlke && !uretildigiUlke) return null;
+      const sonuc = { gelis: gelis, ozetBeyan: ozetBeyan };
+      if (cikisUlke) sonuc.cikisUlke = cikisUlke;
+      if (uretildigiUlke) sonuc.uretildigiUlke = uretildigiUlke;
+      return sonuc;
+    },
+    klasorBilgiGetir: async function (klasorId, sasi) {
+      const kid = String(klasorId || "").trim();
+      if (!kid) return null;
+      const res = await H.jsonp({ action: "hizliKlasorBilgi", klasorId: kid, sasi: String(sasi || "").trim().toUpperCase() }, 60000);
+      if (!res || !res.success) return null;
+      return {
+        gelis: H._tarihIso(res.gelisIso || res.gelisTarihi || ""),
+        ozetBeyan: String(res.ozetBeyan || "").replace(/\s+/g, "").toUpperCase(),
+        cikisUlke: H.ulkeTemizle(res.cikisUlke || ""),
+        kaynak: res.kaynak || {},
+      };
+    },
+    _otomatikAlanYaz: function (ov, key, durumKey, yeniDeger, temizleBosIse) {
+      const alan = ov.querySelector('[data-hp="' + key + '"]');
+      if (!alan) return false;
+      const mevcut = String(alan.value || "");
+      const oncekiOto = String((H._durum && H._durum[durumKey]) || "");
+      if (mevcut && mevcut !== oncekiOto) return false; // kullanıcı elle düzenledi → ezme
+      if (yeniDeger) {
+        alan.value = yeniDeger;
+        if (H._durum) H._durum[durumKey] = yeniDeger;
+        return true;
+      }
+      if (temizleBosIse && mevcut && mevcut === oncekiOto) {
+        alan.value = "";
+        if (H._durum) H._durum[durumKey] = "";
+      }
+      return false;
+    },
+    _beyanDurumYaz: function (ov, metin, renk) {
+      const d = ov.querySelector('[data-hp="beyanDurum"]');
+      if (!d) return;
+      d.textContent = metin || "";
+      d.style.color = renk || "var(--text-muted,#64748b)";
+    },
+    _beyanDoldur: async function (ov, secimDegisti) {
       const el = function (k) { return ov.querySelector('[data-hp="' + k + '"]'); };
-      const b = H.beyanBul(el("sasi").value);
-      if (!b) return;
-      if (b.gelis && !el("gelis").value) el("gelis").value = b.gelis;
-      if (b.ozetBeyan && !el("ozetBeyan").value) el("ozetBeyan").value = b.ozetBeyan;
+      const sasi = el("sasi") ? el("sasi").value : "";
+      const kid = (H._durum && H._durum.klasorId) || "";
+      const b = H.beyanBul(sasi, kid) || {};
+      const portalDoldu = [];
+      if (H._otomatikAlanYaz(ov, "gelis", "otomatikGelis", b.gelis || "", !!secimDegisti)) portalDoldu.push("Geliş tarihi");
+      if (H._otomatikAlanYaz(ov, "ozetBeyan", "otomatikOzetBeyan", b.ozetBeyan || "", !!secimDegisti)) portalDoldu.push("Özet beyan");
+      if (H._otomatikAlanYaz(ov, "cikisUlke", "otomatikCikisUlke", b.cikisUlke || "", !!secimDegisti)) portalDoldu.push("İthalat ülkesi");
+      if (b.uretildigiUlke) H._otomatikAlanYaz(ov, "uretildigiUlke", "otomatikUretildigiUlke", b.uretildigiUlke, false);
+      const eksikGelis = !(el("gelis") && el("gelis").value);
+      const eksikOzet = !(el("ozetBeyan") && el("ozetBeyan").value);
+      const eksikUlke = !(el("cikisUlke") && el("cikisUlke").value);
+      if (!kid || (!eksikGelis && !eksikOzet && !eksikUlke)) {
+        H._beyanDurumYaz(ov, portalDoldu.length ? "✅ Portal kaydından dolduruldu: " + portalDoldu.join(", ") : "", portalDoldu.length ? "#15803d" : "");
+        return;
+      }
+      if (!H._durum) H._durum = { bilgiIstek: 0 };
+      const istek = ++H._durum.bilgiIstek;
+      H._beyanDurumYaz(ov, "⏳ Drive (Ordino / T2 / CMR) belgelerinden geliş tarihi ve özet beyan okunuyor…", "#1d4ed8");
+      try {
+        const dr = await H.klasorBilgiGetir(kid, sasi);
+        if (H._durum.bilgiIstek !== istek || (typeof document !== "undefined" && document.body && document.body.contains && !document.body.contains(ov))) return;
+        const driveDoldu = [];
+        if (dr && dr.gelis && H._otomatikAlanYaz(ov, "gelis", "otomatikGelis", dr.gelis, false)) driveDoldu.push("Geliş tarihi");
+        if (dr && dr.ozetBeyan && H._otomatikAlanYaz(ov, "ozetBeyan", "otomatikOzetBeyan", dr.ozetBeyan, false)) driveDoldu.push("Özet beyan");
+        if (dr && dr.cikisUlke && H._otomatikAlanYaz(ov, "cikisUlke", "otomatikCikisUlke", dr.cikisUlke, false)) driveDoldu.push("İthalat ülkesi");
+        if (driveDoldu.length) {
+          H._beyanDurumYaz(ov, "✅ Drive'dan otomatik dolduruldu: " + driveDoldu.join(", ") + " (düzenleyebilirsiniz).", "#15803d");
+        } else if (portalDoldu.length) {
+          H._beyanDurumYaz(ov, "✅ Portal kaydından dolduruldu: " + portalDoldu.join(", "), "#15803d");
+        } else {
+          H._beyanDurumYaz(ov, "", "");
+        }
+      } catch (_) {
+        if (H._durum.bilgiIstek === istek) {
+          H._beyanDurumYaz(ov, portalDoldu.length ? "✅ Portal kaydından dolduruldu: " + portalDoldu.join(", ") : "", portalDoldu.length ? "#15803d" : "");
+        }
+      }
     },
     _vpsMesaj: function (ov, metin, tur, link) {
       const box = ov.querySelector('[data-hp="vpsSonuc"]');
@@ -842,7 +956,8 @@ function tsePaketSonucGoster(result) {
       H._durum.testArac = t.sasi;
       el("sasi").value = t.sasi; H._durum.otomatikSasi = t.sasi;
       el("firma").value = t.firma; H._durum.otomatikFirma = t.firma; H._durum.ustFirma = t.firma;
-      el("gelis").value = t.gelis; el("ozetBeyan").value = t.ozetBeyan;
+      el("gelis").value = t.gelis; H._durum.otomatikGelis = t.gelis;
+      el("ozetBeyan").value = t.ozetBeyan; H._durum.otomatikOzetBeyan = t.ozetBeyan;
       el("vpsTest").checked = true; el("vpsTest").disabled = true;
       el("vpsPaket").checked = false;
       el("secili").textContent = "🧪 Test aracı: " + t.sasi + " — " + t.aciklama + " (Drive: " + t.firma + " / " + t.marka + " / " + t.sasi + ")";
