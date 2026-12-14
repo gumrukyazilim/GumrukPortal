@@ -3508,7 +3508,7 @@ div[style*="position: relative"] > input {
                     <div class="byn-item"><span class="byn-label">BİLGE Kullanıcı / TC</span><span class="byn-val" id="bk-tc">-</span></div>
                     <div class="byn-item"><span class="byn-label">BİLGE Şifre</span><span class="byn-val" id="bk-sifre">-</span></div>
                     <div class="byn-item" style="grid-column: span 2;"><span class="byn-label">TPS ÖTV Muafiyet No (234/1)</span><span class="byn-val" id="bk-otv-muaf">-</span></div>
-                    <div class="byn-item"><span class="byn-label">Rejim Kodu</span><span class="byn-val" id="bk-rejim">4000</span></div>
+                    <div class="byn-item"><span class="byn-label">37. Kutu Rejim Kodu</span><span class="byn-val" id="bk-rejim">4000</span></div>
                     <div class="byn-item"><span class="byn-label">Alıcı / Satıcı İlişkisi</span><span class="byn-val" id="bk-iliski">6</span></div>
                 </div>
             </div>
@@ -3661,7 +3661,12 @@ div[style*="position: relative"] > input {
 
             <div class="input-group" style="margin:0;">
                 <label>37. Rejim</label>
-                <input type="text" id="byn-37" value="4000">
+                <input type="text" id="byn-37" value="4000" list="byn-37-secenekler">
+                <datalist id="byn-37-secenekler">
+                    <option value="4000">4000 - Doğrudan Serbest Dolaşıma Giriş</option>
+                    <option value="4071">4071 - Antrepodan Serbest Dolaşıma Giriş</option>
+                    <option value="7100">7100 - Antrepo</option>
+                </datalist>
             </div>
 
             <div class="input-group" style="margin:0;">
@@ -7468,20 +7473,75 @@ window._db = db;
 // Portal herkese açık yayında olduğu için bu değerler kodda yoktur; RTDB 'gizli_firma'
 // düğümünde durur (kural: yalnız onaylı admin okur/yazar). Giriş yapılınca okunur ve
 // BYN_FIRMA_CONFIG / BEYANNAME_FIRMA_SABITLERI / BILGE_FIRMA_BILGILERI / FIRMA_WHATSAPP'a eklenir.
+window._gizliFirmaKey = function(ad) {
+    return String(ad || '').trim().replace(/[.#$\[\]\/]+/g, ' ').replace(/\s+/g, ' ').trim();
+};
+window._gizliFirmaNorm = function(ad) {
+    return String(ad || '').toLocaleUpperCase('tr').replace(/İ/g, 'I').replace(/[^A-ZÇĞÖŞÜ0-9]/g, '');
+};
 window._gizliFirmaUygula = function(veri) {
     veri = veri || {};
+    window._gizliFirmaCache = Object.assign({}, veri);
     window.FIRMA_WHATSAPP = window.FIRMA_WHATSAPP || {};
     Object.keys(veri).forEach(function(k) {
         const g = veri[k] || {};
         const byn = window.BYN_FIRMA_CONFIG && window.BYN_FIRMA_CONFIG[k];
-        if (byn) { if (g.bilgeTc) byn.kullanici = g.bilgeTc; if (g.bilgeSifre) byn.sifre = g.bilgeSifre; }
+        if (byn) { if (g.bilgeTc || g.kullaniciAdi) byn.kullanici = g.bilgeTc || g.kullaniciAdi; if (g.bilgeSifre || g.sifre) byn.sifre = g.bilgeSifre || g.sifre; }
         const sab = window.BEYANNAME_FIRMA_SABITLERI && window.BEYANNAME_FIRMA_SABITLERI[k];
-        if (sab) { if (g.bilgeTc) sab.bilgeTc = g.bilgeTc; if (g.bilgeSifre) sab.bilgeSifre = g.bilgeSifre; }
+        if (sab) { if (g.bilgeTc || g.kullaniciAdi) sab.bilgeTc = g.bilgeTc || g.kullaniciAdi; if (g.bilgeSifre || g.sifre) sab.bilgeSifre = g.bilgeSifre || g.sifre; }
         const bil = window.BILGE_FIRMA_BILGILERI && window.BILGE_FIRMA_BILGILERI[k];
         if (bil) ['tcNo', 'anneKizlikSoyadi', 'kepAdresi'].forEach(function(a) { if (g[a]) bil[a] = g[a]; });
         if (g.tel) window.FIRMA_WHATSAPP[String(k).trim().toUpperCase()] = g.tel;
     });
     window._gizliFirmaYuklendi = Object.keys(veri).length > 0;
+};
+window._gizliFirmaAnahtarBul = function(ad) {
+    let cache = window._gizliFirmaCache || {};
+    let kTemiz = window._gizliFirmaKey(ad);
+    if (ad && Object.prototype.hasOwnProperty.call(cache, ad)) return ad;
+    if (kTemiz && Object.prototype.hasOwnProperty.call(cache, kTemiz)) return kTemiz;
+    let n = window._gizliFirmaNorm(ad);
+    if (!n) return kTemiz;
+    let eslesen = Object.keys(cache).find(function(k) { return window._gizliFirmaNorm(k) === n; });
+    if (eslesen) return eslesen;
+    let kismi = Object.keys(cache).find(function(k) {
+        let kn = window._gizliFirmaNorm(k);
+        return kn && (n.indexOf(kn) === 0 || kn.indexOf(n) === 0);
+    });
+    return kismi || kTemiz;
+};
+window.gizliFirmaOku = function(ad) {
+    let cache = window._gizliFirmaCache || {};
+    let k = window._gizliFirmaAnahtarBul(ad);
+    let g = (k && cache[k]) || {};
+    return {
+        anahtar: k || '',
+        kullaniciAdi: String(g.bilgeTc || g.kullaniciAdi || '').trim(),
+        sifre: String(g.bilgeSifre || g.sifre || '').trim(),
+        ham: g
+    };
+};
+window._gizliFirmaKaydet = async function(ad, alanlar) {
+    if (typeof localStorage !== 'undefined' && localStorage.getItem('gumruk_role') !== 'admin') {
+        throw new Error('Bu alan yalnızca onaylı admin oturumunda kaydedilebilir.');
+    }
+    if (!window._db || !window._dbRef || !window._dbSet) {
+        throw new Error('Firebase bağlantısı hazır değil.');
+    }
+    let cache = window._gizliFirmaCache || {};
+    let k = window._gizliFirmaAnahtarBul(ad);
+    if (!k) throw new Error('Geçersiz firma/şahıs adı.');
+    let mevcut = Object.assign({}, cache[k] || {});
+    let ka = String((alanlar && (alanlar.kullaniciAdi !== undefined ? alanlar.kullaniciAdi : alanlar.bilgeTc)) || '').trim();
+    let sf = String((alanlar && (alanlar.sifre !== undefined ? alanlar.sifre : alanlar.bilgeSifre)) || '').trim();
+    if (ka) { mevcut.bilgeTc = ka; mevcut.kullaniciAdi = ka; } else { delete mevcut.bilgeTc; delete mevcut.kullaniciAdi; }
+    if (sf) { mevcut.bilgeSifre = sf; mevcut.sifre = sf; } else { delete mevcut.bilgeSifre; delete mevcut.sifre; }
+    mevcut.guncelleme = new Date().toISOString();
+    await window._dbSet(window._dbRef(window._db, 'gizli_firma/' + k), mevcut);
+    window._gizliFirmaCache = Object.assign({}, cache);
+    window._gizliFirmaCache[k] = mevcut;
+    window._gizliFirmaUygula(window._gizliFirmaCache);
+    return { anahtar: k, kayit: mevcut };
 };
 window._gizliFirmaYukle = async function() {
     try {
@@ -8882,7 +8942,7 @@ window.isoToTr = function(iso) {
 
 // ═══════════════════════════════════════════════════════════════
 // GELECEK ARAÇ — TEK TIKLA 4'LÜ PAKET (APM + TSE Tutanağı + ULM + Egzoz)
-// Gelen Araçlar'daki motoru (window.TSE.tse3LuPaketUret, tse-baglanti.js?v=167) AYNEN
+// Gelen Araçlar'daki motoru (window.TSE.tse3LuPaketUret, tse-baglanti.js?v=168) AYNEN
 // kullanır; burada yalnızca veri toplanır, Drive klasörü sağlanır ve sonuç
 // bağlantıları Gelecek Araç kaydına yazılır.
 // ═══════════════════════════════════════════════════════════════
@@ -9008,7 +9068,7 @@ window.gelecekDortluPaketUret = async function() {
     if (window.denetimKilitKontrol && !window.denetimKilitKontrol(arac.sasi, "TSE 4'lü paket")) return;
     if (!arac.firma || !arac.marka) { alert('⚠️ Drive klasörü için Firma ve Marka alanları gerekli.'); return; }
     if (!window.TSE || typeof window.TSE.tse3LuPaketUret !== 'function') {
-        alert('⚠️ TSE paket modülü (tse-baglanti.js?v=167) yüklenemedi. Sayfayı yenileyip tekrar deneyin.');
+        alert('⚠️ TSE paket modülü (tse-baglanti.js?v=168) yüklenemedi. Sayfayı yenileyip tekrar deneyin.');
         return;
     }
     if (btn) { btn.disabled = true; btn.style.opacity = '.6'; }
@@ -14751,18 +14811,38 @@ window.inlineEditDate = function(el, idx, field, source) {
         if(gun>0){result.ardiye=window._analizArdiyeTL(gun, ardiyeBitis.getFullYear());}
         return result;
     };
-window.editFirmMeta=function(fn){
-    let name=fn.replace(/"/g,'"').replace(/\\'/g,"'");
-    let meta=window.firmMeta[name]||{};
+window.editFirmMeta=async function(fn){
+    let name=String(fn||'').replace(/"/g,'"').replace(/\\'/g,"'");
+    let meta=(window.firmMeta && window.firmMeta[name])||{};
+    let isAdmin = (typeof localStorage !== 'undefined' && localStorage.getItem('gumruk_role') === 'admin');
+    if (isAdmin && !window._gizliFirmaYuklendi && typeof window._gizliFirmaYukle === 'function') {
+        try { await window._gizliFirmaYukle(); } catch(e) {}
+    }
+    let gizli = (isAdmin && typeof window.gizliFirmaOku === 'function') ? window.gizliFirmaOku(name) : { kullaniciAdi: '', sifre: '' };
+    let escAttr = function(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function(c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); };
+    let safeArg = encodeURIComponent(name).replace(/'/g, '%27');
     let modal=document.createElement('div');
     modal.className='modal-overlay active';
-    modal.innerHTML=`<div class="modal-box" style="max-width:450px">
-        <div class="modal-header"><h3>🏢 Firma Bilgileri</h3><button class="modal-close" onclick="this.closest('.modal-overlay').remove()">✕</button></div>
+    modal.innerHTML=`<div class="modal-box" style="max-width:480px">
+        <div class="modal-header"><h3>🏢 Firma / Şahıs Bilgileri</h3><button class="modal-close" onclick="this.closest('.modal-overlay').remove()">✕</button></div>
         <div class="modal-body">
-            <div class="form-group"><label>Vergi No</label><input type="text" id="editFirmVergiNo" value="${meta.vergiNo||''}" placeholder="Vergi numarası..."></div>
-            <div class="form-group"><label>TC No</label><input type="text" id="editFirmTcNo" value="${meta.tcNo||''}" placeholder="TC kimlik numarası..."></div>
+            <div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;font-weight:600;">${escAttr(name)}</div>
+            <div class="form-group"><label>Vergi No</label><input type="text" id="editFirmVergiNo" value="${escAttr(meta.vergiNo||'')}" placeholder="Vergi numarası..."></div>
+            <div class="form-group"><label>TC No (Şahıslar için 11 haneli TCKN)</label><input type="text" id="editFirmTcNo" value="${escAttr(meta.tcNo||'')}" placeholder="TC kimlik numarası..." maxlength="11"></div>
+            ${isAdmin ? `
+            <div style="border-top:1px solid var(--border);margin:14px 0 12px;padding-top:12px;">
+                <div style="font-size:11.5px;font-weight:700;color:var(--primary);margin-bottom:8px;">🔒 BİLGE / Portal Giriş Bilgileri (Yalnızca Admin · Firebase gizli_firma)</div>
+                <div class="form-group"><label>Kullanıcı Adı</label><input type="text" id="editFirmKullaniciAdi" value="${escAttr(gizli.kullaniciAdi||'')}" placeholder="Kullanıcı adı veya TCKN..." autocomplete="off"></div>
+                <div class="form-group"><label>Şifre</label>
+                    <div style="display:flex;gap:6px;align-items:center;">
+                        <input type="password" id="editFirmSifre" value="${escAttr(gizli.sifre||'')}" placeholder="Şifre..." autocomplete="new-password" style="flex:1;">
+                        <button type="button" id="editFirmSifreToggle" class="btn btn-secondary" style="padding:8px 12px;min-width:42px;" title="Şifreyi Göster / Gizle" onclick="window.toggleEditFirmSifre(this)">👁</button>
+                    </div>
+                </div>
+                <div style="font-size:11px;color:var(--text-muted);margin-top:-4px;">Şifreler kod içine gömülmez; yalnızca onaylı admin yetkisiyle Firebase RTDB <code>gizli_firma</code> düğümünde tutulur.</div>
+            </div>` : ''}
             <div style="display:flex;gap:10px;margin-top:15px">
-                <button class="btn btn-primary" onclick="window.confirmEditFirmMeta('${name.replace(/'/g,"\\'")}')">✓ Kaydet</button>
+                <button class="btn btn-primary" onclick="window.confirmEditFirmMeta(decodeURIComponent('${safeArg}'))">✓ Kaydet</button>
                 <button class="btn btn-secondary" onclick="this.closest('.modal-overlay').remove()">İptal</button>
             </div>
         </div>
@@ -14770,14 +14850,41 @@ window.editFirmMeta=function(fn){
     document.body.appendChild(modal);
     setTimeout(()=>document.getElementById('editFirmVergiNo')?.focus(),100);
 };
-window.confirmEditFirmMeta=function(name){
+window.toggleEditFirmSifre=function(btn){
+    let inp=document.getElementById('editFirmSifre');
+    if(!inp) return;
+    let gizli = inp.type === 'password';
+    inp.type = gizli ? 'text' : 'password';
+    if(btn) btn.textContent = gizli ? '🙈' : '👁';
+};
+window.confirmEditFirmMeta=async function(name){
     let vn=document.getElementById('editFirmVergiNo')?.value?.trim()||'';
     let tc=document.getElementById('editFirmTcNo')?.value?.trim()||'';
+    if(!window.firmMeta) window.firmMeta={};
     if(!window.firmMeta[name])window.firmMeta[name]={};
     window.firmMeta[name].vergiNo=vn;
     window.firmMeta[name].tcNo=tc;
-    saveData('firm');
-    window.renderFirmsList();
+    // Güvenlik: kullanıcı adı / şifre kesinlikle firmMeta (portal_data_test) içine yazılmaz!
+    delete window.firmMeta[name].kullaniciAdi;
+    delete window.firmMeta[name].sifre;
+    if(typeof saveData==='function') saveData('firm');
+
+    let kaEl = document.getElementById('editFirmKullaniciAdi');
+    let sfEl = document.getElementById('editFirmSifre');
+    if (kaEl || sfEl) {
+        let ka = kaEl ? kaEl.value.trim() : '';
+        let sf = sfEl ? sfEl.value.trim() : '';
+        try {
+            if (typeof window._gizliFirmaKaydet === 'function') {
+                await window._gizliFirmaKaydet(name, { kullaniciAdi: ka, sifre: sf });
+            }
+            if (typeof window.showToast === 'function') window.showToast('✅ Firma / şahıs bilgileri güvenli şekilde kaydedildi.', 'success');
+        } catch (e) {
+            if (typeof window.showToast === 'function') window.showToast('⚠️ Vergi/TC kaydedildi ancak şifre kaydedilemedi: ' + ((e && e.message) || e), 'warn');
+        }
+    }
+    if(typeof window.renderFirmsList==='function') window.renderFirmsList();
+    if(window._bkAktif && window._bkAktif.d && window._bkAktif.d.firma === name && typeof window.bkKartDoldur === 'function') window.bkKartDoldur();
     document.querySelector('.modal-overlay.active')?.remove();
 };
 
@@ -16054,13 +16161,25 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         }) || '';
     };
 
-    // BİLGE girişi: firma sabitlerinden; yoksa BYN_FIRMA_CONFIG, en son eski cihaz kaydı
-    window.bkBilgeGirisOku = function(firmaKey) {
-        let sab = window.BEYANNAME_FIRMA_SABITLERI[firmaKey] || {};
-        let cfg = (window.BYN_FIRMA_CONFIG && window.BYN_FIRMA_CONFIG[firmaKey]) || {};
+    // BİLGE girişi: firma sabitlerinden → BYN_FIRMA_CONFIG → Firebase gizli_firma (tüm firmalar & şahıslar) → cihaz yedeği
+    window.bkBilgeGirisOku = function(firmaKey, firmaAdi) {
+        let sab = (firmaKey && window.BEYANNAME_FIRMA_SABITLERI && window.BEYANNAME_FIRMA_SABITLERI[firmaKey]) || {};
+        let cfg = (firmaKey && window.BYN_FIRMA_CONFIG && window.BYN_FIRMA_CONFIG[firmaKey]) || {};
+        let gizli = (typeof window.gizliFirmaOku === 'function')
+            ? (window.gizliFirmaOku(firmaAdi || firmaKey) || {})
+            : {};
+        if ((!gizli.kullaniciAdi && !gizli.sifre) && firmaKey && firmaAdi && firmaKey !== firmaAdi && typeof window.gizliFirmaOku === 'function') {
+            gizli = window.gizliFirmaOku(firmaKey) || {};
+        }
         let kayit = {};
-        try { kayit = (JSON.parse(localStorage.getItem('gumruk_bilge_giris') || '{}') || {})[firmaKey] || {}; } catch(e) {}
-        return { tc: sab.bilgeTc || cfg.kullanici || kayit.tc || '', sifre: sab.bilgeSifre || cfg.sifre || kayit.sifre || '' };
+        try {
+            let ls = JSON.parse(localStorage.getItem('gumruk_bilge_giris') || '{}') || {};
+            kayit = ls[firmaKey] || ls[firmaAdi] || {};
+        } catch(e) {}
+        return {
+            tc: sab.bilgeTc || cfg.kullanici || gizli.kullaniciAdi || kayit.tc || '',
+            sifre: sab.bilgeSifre || cfg.sifre || gizli.sifre || kayit.sifre || ''
+        };
     };
 
     window.bkBilgeGirisAyarla = function() {
@@ -16086,6 +16205,89 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
                 }
             });
         }
+    };
+
+    // 37. Kutu Rejim Kodu seçenekleri, Antrepo tespiti ve otomatik 4071 kuralı
+    window.BK_REJIM_SECENEKLER = [
+        { kod: '4000', ad: '4000 - Doğrudan Serbest Dolaşıma Giriş' },
+        { kod: '4071', ad: '4071 - Antrepodan Serbest Dolaşıma Giriş' },
+        { kod: '7100', ad: '7100 - Antrepo' }
+    ];
+    window.bkAntrepoVarMi = function(d) {
+        if (!d || typeof d !== 'object') return false;
+        let dolu = function(v) { let s = String(v == null ? '' : v).trim(); return !!s && !/^[-–—]+$/.test(s); };
+        if (dolu(d.antTarih) || dolu(d.antrepoTarih) || dolu(d.antrepoBeyanname) || dolu(d.antrepoNo) || d.antrepoEvrakVar === true) return true;
+        if (d.evrakler && (d.evrakler.ANTREPO === true || d.evrakler.ANT === true)) return true;
+        let taranan = d.taranmisEvraklar;
+        if (taranan && typeof taranan === 'object') {
+            let parcalar = Array.isArray(taranan) ? taranan : Object.keys(taranan).concat(Object.values(taranan));
+            if (parcalar.some(function(x) { return /ANTREPO/i.test(String(x || '')); })) return true;
+        }
+        if (d.evrakAlanlari && typeof d.evrakAlanlari === 'object') {
+            let anahtarlar = Object.keys(d.evrakAlanlari);
+            if (anahtarlar.some(function(k) { return /antrepo/i.test(k) && dolu(d.evrakAlanlari[k] && (d.evrakAlanlari[k].deger || d.evrakAlanlari[k])); })) return true;
+        }
+        return false;
+    };
+    window.bkRejimKoduHesapla = function(d, sab) {
+        d = d || {};
+        sab = sab || {};
+        let elle = String(d.rejimKodu || '').trim();
+        if (elle && d.rejimKoduManuel) return elle;
+        if (elle && elle !== '4000') return elle;
+        if (window.bkAntrepoVarMi(d)) return '4071';
+        return elle || String(sab.rejimKodu || '4000');
+    };
+    window.bkRejimKaydet = function(yeniKod, manuel) {
+        let a = window._bkAktif;
+        if (!a || !a.d) return '';
+        let kod = String(yeniKod || '').replace(/\s+/g, '').toUpperCase().slice(0, 10) || '4000';
+        let d = a.d;
+        let hedefSasi = String(d.sasi || '').toLocaleUpperCase('tr');
+        let uygula = function(k) {
+            if (!k || (k !== d && (!hedefSasi || String(k.sasi || '').toLocaleUpperCase('tr') !== hedefSasi))) return;
+            k.rejimKodu = kod;
+            k.rejimKoduManuel = manuel !== false;
+        };
+        uygula(d);
+        (window.declarationsData || []).forEach(uygula);
+        Object.keys(window.firmData || {}).forEach(function(f) { (window.firmData[f] || []).forEach(uygula); });
+        if (typeof window.saveData === 'function') { window.saveData('decl'); window.saveData('firm'); }
+        return kod;
+    };
+    window.bkRejimDegisti = function(val) {
+        let spanEl = document.getElementById('bk-rejim-val');
+        let kopyaEl = document.getElementById('bk-rejim-kopya-btn');
+        let rozetEl = document.getElementById('bk-rejim-oto-rozet');
+        if (val === '__MANUEL__') {
+            if (spanEl) {
+                spanEl.focus();
+                try {
+                    let r = document.createRange(); r.selectNodeContents(spanEl);
+                    let s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+                } catch(e) {}
+            }
+            return;
+        }
+        let kod = window.bkRejimKaydet(val, true) || val;
+        if (spanEl) spanEl.textContent = kod;
+        if (kopyaEl) kopyaEl.dataset.kopya = kod;
+        if (rozetEl) rozetEl.style.display = 'none';
+        if (typeof window.showToast === 'function') window.showToast('✅ 37. Kutu Rejim Kodu güncellendi: ' + kod, 'success');
+    };
+    window.bkRejimManuelYazildi = function(kaydet) {
+        let spanEl = document.getElementById('bk-rejim-val');
+        let secEl = document.getElementById('bk-rejim-sec');
+        let kopyaEl = document.getElementById('bk-rejim-kopya-btn');
+        let rozetEl = document.getElementById('bk-rejim-oto-rozet');
+        let kod = (spanEl ? spanEl.textContent : '').replace(/\u00a0/g, ' ').replace(/\s+/g, '').toUpperCase().slice(0, 10);
+        if (kopyaEl && kod) kopyaEl.dataset.kopya = kod;
+        if (secEl) {
+            let biliniyor = (window.BK_REJIM_SECENEKLER || []).some(function(o) { return o.kod === kod; });
+            secEl.value = biliniyor ? kod : '__MANUEL__';
+        }
+        if (rozetEl) rozetEl.style.display = 'none';
+        if (kaydet && kod) window.bkRejimKaydet(kod, true);
     };
 
     // "77.000,00" / "77,000.00" / "77000" → "77000" (kuruş varsa "77000.5")
@@ -16899,7 +17101,7 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         if(!arac) return null;
         if(!arac.evrakLink) throw new Error('Araç klasörü tanımlı değil (evrakLink yok).');
         let rapor = { okunan: 0, bulunan: [], hatalar: [], uyarilar: [], atlanan: 0, atrBilgi: null };
-        let alanlar = {}, transferler = [], taranan = {}, kesinFatura = null, cocKlasor = {}, cocOylar = {}, adayEn = {}, tasimaBelgesi = false, navlunFatura = null, plakaAdaylar = [];
+        let alanlar = {}, transferler = [], taranan = {}, kesinFatura = null, cocKlasor = {}, cocOylar = {}, adayEn = {}, tasimaBelgesi = false, antrepoEvrak = false, navlunFatura = null, plakaAdaylar = [];
         let k44Fatura = null, k44Navlun = null, k44Transferler = [], k44Atr = null, faturaBulunan = null;
         let evrakCikarimlari = []; // Faz 2.1: denetim motoru için alan çıkarımları (gölge mod, akışı etkilemez)
         let COC_RE = /\bCOC\b|KONFORMIT|CERTIFICATE OF CONFORMITY|UYGUNLUK BELGES|ARTIKEL\s*4[45]|\bART\.?\s*4[45]\b|§\s*21\b|EINZELGENEHMIGUNG|DATENBEST|EINZELFAHRZEUG/;
@@ -16982,6 +17184,7 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
             if(c.transfer) transferler.push(c.transfer);
             if(c.tur === 'navlun' && c.alanlar.navlunFaturaNo && c.alanlar.navlunTutar && !navlunFatura) navlunFatura = c.alanlar;
             if(c.tur === 'mrn' || /\bCMR\b|FRACHTBRIEF|TRANSIT\s+ACCOMPANYING|TRANS[İI]T\s+REFAKAT|VERSANDBEGLEITDOKUMENT|[ÖO]ZET\s+BEYAN/i.test(String(f.metin || ''))) tasimaBelgesi = true;
+            if(/ANTREPO/i.test(String(f.ad || '')) || /ANTREPO\s+BEYANNAMES[İI]|REJ[İI]M\s*(?:KODU)?\s*[:\-]?\s*7100/i.test(String(f.metin || ''))) antrepoEvrak = true;
             (c.adaylar || []).forEach(function(a) {
                 if(a.k === 'tirPlaka' && a.v) plakaAdaylar.push(a);
                 let e = adayEn[a.k];
@@ -17007,6 +17210,7 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         if(ilerleme) ilerleme('Drive klasörü listeleniyor…');
         let liste = await window.bkGasCagir({ action: 'listAracEvraklari', evrakLink: arac.evrakLink, atla: atlaListesi(), atrEksik: atrEksik }, 60000);
         if(liste && liste.success) {
+            if((liste.dosyalar || []).some(function(x) { return /ANTREPO/i.test(String((x && x.ad) || '')); })) antrepoEvrak = true;
             rapor.atlanan = liste.atlanan || 0;
             let kuyruk = (liste.dosyalar || []).slice(), toplam = kuyruk.length, biten = 0;
             let isci = async function() {
@@ -17197,6 +17401,10 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         if(navlunFatura || doluStr(alanlar.navlunFaturaNo) || doluStr(arac.navlunFaturaNo) || (!isNaN(navlunTutarN) && navlunTutarN > 0)) rozetGuncelle.N_FATURA = true;
         if(rapor.bulunan.some(function(b) { return /→\s*RAPOR\b|ULM|UYGUNLUK\s*RAPORU|TSE\s*ONAY/i.test(b); })) rozetGuncelle.ONAY = true;
         if(Object.keys(rozetGuncelle).length) ekEvrakAlanlari.evrakler = rozetGuncelle;
+        if(antrepoEvrak) {
+            ekEvrakAlanlari.antrepoEvrakVar = true;
+            if(!arac.rejimKoduManuel) ekEvrakAlanlari.rejimKodu = '4071';
+        }
         window.aracVerisiBirlestir(arac, alanlar, transferler, true, Object.assign(tasimaBelgesi ? { tasimaBelgesiVar: true } : {}, ekEvrakAlanlari, {
             taranmisEvraklar: taranan,
             evrakTaramaTarihi: window.formatTRDate ? window.formatTRDate(new Date()) : new Date().toLocaleDateString('tr-TR')
@@ -17810,7 +18018,7 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         };
         let ts = d.tseSablon || {};
         let sab = window.BEYANNAME_FIRMA_SABITLERI[a.firmaKey] || {};
-        let giris = window.bkBilgeGirisOku(a.firmaKey);
+        let giris = window.bkBilgeGirisOku(a.firmaKey, d.firma);
 
         let alt = document.getElementById('byn-kart-alt-baslik');
         if(alt) alt.textContent = (d.firma || '-') + ' · ' + (d.marka || '') + ' ' + (d.model || '') + ' · Şasi: ' + (d.sasi || '-');
@@ -17833,7 +18041,21 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
             el.innerHTML = '<span contenteditable="true" class="bk-duz" id="' + valId + '" data-ph="ÖTV açıklaması">' + esc(ack) + '</span>' + kopyaBtn(ack);
         };
         otvHucre('bk-otv-muaf', 'bk-otv-muaf-val');
-        yaz('bk-rejim', sab.rejimKodu || '4000');
+        let rejimEl = document.getElementById('bk-rejim');
+        if(rejimEl) {
+            let rejimKod = window.bkRejimKoduHesapla ? window.bkRejimKoduHesapla(d, sab) : (d.rejimKodu || sab.rejimKodu || '4000');
+            let antrepoOto = !d.rejimKoduManuel && window.bkAntrepoVarMi && window.bkAntrepoVarMi(d) && rejimKod === '4071';
+            let secenekler = window.BK_REJIM_SECENEKLER || [];
+            let biliniyor = secenekler.some(function(o) { return o.kod === rejimKod; });
+            let optHtml = secenekler.map(function(o) {
+                return '<option value="' + esc(o.kod) + '"' + (o.kod === rejimKod ? ' selected' : '') + '>' + esc(o.ad) + '</option>';
+            }).join('') + '<option value="__MANUEL__"' + (!biliniyor ? ' selected' : '') + '>Diğer (Manuel Giriş)...</option>';
+            rejimEl.innerHTML =
+                '<span contenteditable="true" class="bk-duz" id="bk-rejim-val" data-ph="4000" title="37. Kutu Rejim Kodu (düzenlenebilir)" oninput="window.bkRejimManuelYazildi(false)" onblur="window.bkRejimManuelYazildi(true)">' + esc(rejimKod) + '</span>' +
+                '<select id="bk-rejim-sec" class="no-print" title="Rejim Kodu Seç" style="margin-left:6px;padding:2px 6px;font-size:11px;border-radius:6px;border:1px solid var(--border);background:var(--input-bg);color:var(--text-primary);max-width:185px;cursor:pointer;font-family:inherit;" onchange="window.bkRejimDegisti(this.value)">' + optHtml + '</select>' +
+                (antrepoOto ? ' <span id="bk-rejim-oto-rozet" class="no-print" style="font-size:10px;color:#059669;font-family:inherit;white-space:nowrap;" title="Araçta Antrepo Beyannamesi / Antrepo Tarihi tespit edildi">Antrepo→4071</span>' : '') +
+                ' <button type="button" id="bk-rejim-kopya-btn" class="copy-btn no-print" title="Rejim Kodunu Kopyala" data-kopya="' + esc(rejimKod) + '" onclick="window.bkKopyala(this.dataset.kopya, this)">📋</button>';
+        }
         yaz('bk-iliski', sab.aliciSaticiIliskisi || '6');
 
         // 2. Araç, fatura, menşe
@@ -18115,6 +18337,9 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         }
         if(atrNo === '-') atrNo = '';
         let kod = metin(document.getElementById('bk-banka-kod-val')).replace(/\s/g, '');
+        let rejimElVal = document.getElementById('bk-rejim-val');
+        let rejimGirilen = rejimElVal ? metin(rejimElVal).replace(/\s+/g, '').toUpperCase().slice(0, 10) : '';
+        let rejimOto = window.bkRejimKoduHesapla ? window.bkRejimKoduHesapla(Object.assign({}, d, { rejimKodu: '', rejimKoduManuel: false }), window.BEYANNAME_FIRMA_SABITLERI[a.firmaKey] || {}) : '4000';
         let faturaNo = metin(document.getElementById('bk-fatura-no'));
         let faturaTarih = trTarih(metin(document.getElementById('bk-fatura-tarih')));
         let menseiYeni = metin(document.getElementById('bk-mensei-val'));
@@ -18179,6 +18404,10 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         let uygula = function(k) {
             if(!k || (k !== d && (!hedefSasi || String(k.sasi || '').toLocaleUpperCase('tr') !== hedefSasi))) return;
             k.atrNo = atrNo; k.atrTarih = atrTarih;
+            if(rejimGirilen) {
+                k.rejimKodu = rejimGirilen;
+                if(rejimGirilen !== rejimOto) k.rejimKoduManuel = true;
+            }
             k.faturaNo = faturaNo; k.faturaTarih = faturaTarih; k.faturaManuel = !!(faturaNo || faturaTarih);
             if(otvAckYeni !== null) k.otvMuafiyetAck = otvAckYeni;
             if(teslimYeni !== null) k.teslimKart = teslimYeni;
@@ -31544,7 +31773,7 @@ window._gunlukOtoYedek = function() {
 })();
 
 </script>
-<script src="tse-baglanti.js?v=167"></script>
+<script src="tse-baglanti.js?v=168"></script>
 <script src="denetim-motoru.js?v=2026-12-03-d5"></script>
 <script src="evrak-cikarici.js?v=2026-11-08-c2"></script>
 </body>
