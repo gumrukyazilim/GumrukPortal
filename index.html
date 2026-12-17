@@ -8942,7 +8942,7 @@ window.isoToTr = function(iso) {
 
 // ═══════════════════════════════════════════════════════════════
 // GELECEK ARAÇ — TEK TIKLA 4'LÜ PAKET (APM + TSE Tutanağı + ULM + Egzoz)
-// Gelen Araçlar'daki motoru (window.TSE.tse3LuPaketUret, tse-baglanti.js?v=168) AYNEN
+// Gelen Araçlar'daki motoru (window.TSE.tse3LuPaketUret, tse-baglanti.js?v=169) AYNEN
 // kullanır; burada yalnızca veri toplanır, Drive klasörü sağlanır ve sonuç
 // bağlantıları Gelecek Araç kaydına yazılır.
 // ═══════════════════════════════════════════════════════════════
@@ -9068,7 +9068,7 @@ window.gelecekDortluPaketUret = async function() {
     if (window.denetimKilitKontrol && !window.denetimKilitKontrol(arac.sasi, "TSE 4'lü paket")) return;
     if (!arac.firma || !arac.marka) { alert('⚠️ Drive klasörü için Firma ve Marka alanları gerekli.'); return; }
     if (!window.TSE || typeof window.TSE.tse3LuPaketUret !== 'function') {
-        alert('⚠️ TSE paket modülü (tse-baglanti.js?v=168) yüklenemedi. Sayfayı yenileyip tekrar deneyin.');
+        alert('⚠️ TSE paket modülü (tse-baglanti.js?v=169) yüklenemedi. Sayfayı yenileyip tekrar deneyin.');
         return;
     }
     if (btn) { btn.disabled = true; btn.style.opacity = '.6'; }
@@ -16314,10 +16314,169 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         return cache.find(function(b) { return sn(b.eft_kodu) === e && sn(b.sube_kodu) === s; }) || null;
     };
 
+    // ─── RESMİ BANKA KODU LİSTESİ (BİLGE 28. kutu) ───────────────────────
+    // Kaynak: banka-kodu-listesi.js (BANKA KODU LİSTESİ.xlsx). Kod HİÇBİR ZAMAN tahminle (il varsayılanı vb.) üretilmez:
+    // şube resmi listede kesin bulunamazsa kod boş kalır, kullanıcı adaylardan seçer veya elle yazar.
+    // Kullanıcının onayladığı ek eşleşmeler (YALNIZ formdaki şube no resmi listede yoksa kullanılır). Anahtar: EFT4 + formdaki Şube5.
+    // Resmi listede birebir bulunan bir şube koduna yönlendirme YAZILMAZ (17.12.2026: Garanti 00540 → 006200540034 kendi koduyla kalır).
+    window.BANKA_SUBE_BILGE_ESLESME = {};
+    window.bkBankaEslesmeTablosu = function() {
+        let t = Object.assign({}, window.BANKA_SUBE_BILGE_ESLESME || {});
+        try { Object.assign(t, JSON.parse(localStorage.getItem('bk_banka_sube_eslesme') || '{}')); } catch(e) {}
+        return t;
+    };
+    window.bkBankaEslesmeKaydet = function(eft, sube, kod) {
+        let e = String(eft || '').replace(/\D/g, ''), s = String(sube || '').replace(/\D/g, ''), k = String(kod || '').replace(/\D/g, '');
+        if(!e || !s || k.length !== 12) return;
+        try {
+            let t = JSON.parse(localStorage.getItem('bk_banka_sube_eslesme') || '{}');
+            t[e.padStart(4, '0').slice(-4) + s.padStart(5, '0').slice(-5)] = k;
+            localStorage.setItem('bk_banka_sube_eslesme', JSON.stringify(t));
+        } catch(e2) {}
+    };
+    // Türkçe karakterleri sadeleştir (Ç/C, Ğ/G, İ/I, Ö/O, Ş/S, Ü/U), noktalama → boşluk
+    window.bkMetinSade = function(s) {
+        let h = { 'Ç': 'C', 'Ğ': 'G', 'İ': 'I', 'I': 'I', 'Ö': 'O', 'Ş': 'S', 'Ü': 'U', 'Â': 'A', 'Î': 'I', 'Û': 'U' };
+        return String(s || '').toLocaleUpperCase('tr').replace(/[ÇĞİIÖŞÜÂÎÛ]/g, function(c) { return h[c] || c; })
+            .replace(/[^A-Z0-9]+/g, ' ').trim();
+    };
+    window.BK_SUBE_DOLGU = ['SUBESI', 'SUBE', 'SB', 'SUB', 'BANKASI', 'BANKA', 'AS', 'A', 'S', 'T', 'O', 'TAO', 'VE'];
+    window.bkSubeKelimeleri = function(s, haric) {
+        let atla = {};
+        window.BK_SUBE_DOLGU.concat(haric || []).forEach(function(k) { atla[k] = true; });
+        let gor = {};
+        return window.bkMetinSade(s).split(' ').filter(function(k) {
+            if(!k || atla[k] || /^\d+$/.test(k) || k.length < 2 || gor[k]) return false;
+            gor[k] = true; return true;
+        });
+    };
+    // Resmi liste yüklü değilse banka-kodu-listesi.js'i bir kez yükler
+    window.bkResmiListeYukle = function() {
+        if(window.RESMI_BANKA_LISTESI) return Promise.resolve(true);
+        if(typeof document === 'undefined') return Promise.resolve(false);
+        if(window._bkResmiListeSoz) return window._bkResmiListeSoz;
+        window._bkResmiListeSoz = new Promise(function(coz) {
+            let s = document.createElement('script');
+            s.src = 'banka-kodu-listesi.js?v=20261217';
+            s.onload = function() { window._bkResmiKayitlar = null; coz(!!window.RESMI_BANKA_LISTESI); };
+            s.onerror = function() { window._bkResmiListeSoz = null; coz(false); };
+            document.head.appendChild(s);
+        });
+        return window._bkResmiListeSoz;
+    };
+    // Tüm kayıtlar: {kod, eft, sube, il, banka, subeAdi, k(kelimeler)} — önce resmi liste, yoksa Firebase banka_listesi
+    window.bkResmiKayitlar = function() {
+        let r = window.RESMI_BANKA_LISTESI;
+        let anahtar = r ? 'R' + r.adet : (Array.isArray(window._bankaCache) ? 'F' + window._bankaCache.length : '');
+        if(window._bkResmiKayitlar && window._bkResmiKayitlarAnahtar === anahtar) return window._bkResmiKayitlar;
+        let liste = [];
+        if(r && r.veri) {
+            r.veri.split('\n').forEach(function(sat) {
+                let p = sat.split('\t'), kod = p[0];
+                if(!/^\d{12}$/.test(kod)) return;
+                liste.push({ kod: kod, eft: kod.slice(0, 4), sube: kod.slice(4, 9), il: kod.slice(9), banka: (r.bankalar || {})[kod.slice(0, 4)] || '', subeAdi: p[1] || '' });
+            });
+        } else if(Array.isArray(window._bankaCache)) {
+            window._bankaCache.forEach(function(b) {
+                let e = String(b.eft_kodu || '').replace(/\D/g, ''), s = String(b.sube_kodu || '').replace(/\D/g, ''), i = String(b.il_kodu || '').replace(/\D/g, '');
+                if(e.length === 12 && !s) { s = e.slice(4, 9); i = e.slice(9); e = e.slice(0, 4); }
+                if(!e || !s || !i) return;
+                let kod = e.padStart(4, '0').slice(-4) + s.padStart(5, '0').slice(-5) + i.padStart(3, '0').slice(-3);
+                liste.push({ kod: kod, eft: kod.slice(0, 4), sube: kod.slice(4, 9), il: kod.slice(9), banka: b.banka_adi || '', subeAdi: b.sube_adi || '' });
+            });
+        }
+        liste.forEach(function(x) { x.k = window.bkSubeKelimeleri(x.subeAdi); });
+        window._bkResmiKayitlar = liste; window._bkResmiKayitlarAnahtar = anahtar;
+        return liste;
+    };
+    // EFT + şube adı (+ formdaki şube no) → resmi 12 haneli kod.
+    // Dönüş: { durum: 'tek'|'coklu'|'yok', kod, adaylar: [{kod, banka, subeAdi, kodEsit}], kaynak }
+    window.bkResmiKodBul = function(eftKodu, subeKodu, subeMetni, bankaMetni) {
+        let eft = String(eftKodu || '').replace(/\D/g, ''), sube = String(subeKodu || '').replace(/\D/g, '');
+        let sonuc = { durum: 'yok', kod: '', adaylar: [], kaynak: '' };
+        if(!eft) return sonuc;
+        eft = eft.padStart(4, '0').slice(-4);
+        if(sube) sube = sube.padStart(5, '0').slice(-5);
+        let tum = window.bkResmiKayitlar();
+        let banka = tum.filter(function(x) { return x.eft === eft; });
+        if(!banka.length) return sonuc;
+        let aday = function(x, kodEsit) { return { kod: x.kod, banka: x.banka, subeAdi: x.subeAdi, kodEsit: !!kodEsit }; };
+        // 1) Banka kodu + şube kodu birebir (0062 + 00540 → 006200540034)
+        let kodEs = sube ? banka.filter(function(x) { return x.sube === sube; }) : [];
+        if(kodEs.length === 1) return { durum: 'tek', kod: kodEs[0].kod, adaylar: [aday(kodEs[0], true)], kaynak: 'kod' };
+        // 2) Şube no listede yoksa: kullanıcının daha önce seçtiği eşleşme
+        let onayli = sube ? window.bkBankaEslesmeTablosu()[eft + sube] : '';
+        let onayKayit = onayli && banka.find(function(x) { return x.kod === onayli; });
+        if(onayKayit) return { durum: 'tek', kod: onayKayit.kod, adaylar: [aday(onayKayit, false)], kaynak: 'onayli' };
+        // 3) Banka kodu + normalize şube adı (banka unvanındaki kelimeler aranmaz)
+        let haric = window.bkSubeKelimeleri(bankaMetni).concat(window.bkSubeKelimeleri(banka[0].banka));
+        let kel = window.bkSubeKelimeleri(String(subeMetni || '').replace(/^\s*\d{1,6}\s*[-–—]?\s*/, ''), haric);
+        if(!kel.length) return sonuc;
+        let puanli = banka.map(function(x) {
+            let ortak = kel.filter(function(k) { return x.k.indexOf(k) > -1; }).length;
+            return { x: x, ortak: ortak, tam: ortak > 0 && ortak === Math.min(kel.length, x.k.length) };
+        });
+        let tam = puanli.filter(function(p) { return p.tam; });
+        let sirala = function(a, b) { return (b.x.sube === sube) - (a.x.sube === sube) || b.ortak - a.ortak || a.x.k.length - b.x.k.length; };
+        if(tam.length === 1) return { durum: 'tek', kod: tam[0].x.kod, adaylar: [aday(tam[0].x, tam[0].x.sube === sube)], kaynak: 'ad' };
+        if(tam.length > 1) {
+            // Şube adı (normalize) resmi listedeki tek bir şube adıyla birebir aynıysa kesin kabul
+            let birebir = tam.filter(function(p) { return p.x.k.join(' ') === kel.join(' '); });
+            if(birebir.length === 1) return { durum: 'tek', kod: birebir[0].x.kod, adaylar: [aday(birebir[0].x, birebir[0].x.sube === sube)], kaynak: 'ad' };
+            return { durum: 'coklu', kod: '', adaylar: tam.sort(sirala).slice(0, 8).map(function(p) { return aday(p.x, p.x.sube === sube); }), kaynak: 'ad' };
+        }
+        let kismi = puanli.filter(function(p) { return p.ortak > 0 || (sube && p.x.sube === sube); }).sort(sirala).slice(0, 8);
+        if(kismi.length) return { durum: 'coklu', kod: '', adaylar: kismi.map(function(p) { return aday(p.x, p.x.sube === sube); }), kaynak: 'kismi' };
+        return sonuc;
+    };
+    // Kartta aday seçildi: kodu 28. kutuya yaz, eşleşmeyi hatırla ve aracı kaydet (beyanname + firma)
+    window.bkBankaAdaySec = function(kod12) {
+        let el = document.getElementById('bk-banka-kod-val');
+        if(!el || !kod12) return;
+        window.bkFirmaBankasiUygula(kod12);
+        let b = window._bkBankaAdayBaglam;
+        if(b) window.bkBankaEslesmeKaydet(b.eft, b.sube, kod12);
+        if(typeof window.bkKarttanKaydet === 'function') window.bkKarttanKaydet();
+    };
+    // Eski sürümün "il: 016 varsayılan" ile ürettiği kodları temizle, transferleri resmi listeden yeniden çöz
+    window.bkBankaKodlariniOnar = function(d) {
+        if(!d || !Array.isArray(d.transferler)) return false;
+        let degisti = false;
+        let sasi = String(d.sasi || '').toLocaleUpperCase('tr');
+        let kopyalar = [d];
+        let ekle = function(k) { if(k && k !== d && sasi && String(k.sasi || '').toLocaleUpperCase('tr') === sasi) kopyalar.push(k); };
+        (window.declarationsData || []).forEach(ekle);
+        Object.keys(window.firmData || {}).forEach(function(f) { (window.firmData[f] || []).forEach(ekle); });
+        // Resmi listede olmayan ve "016" ile biten kod = eski Bursa varsayılanının izi (kart kaydedilmiş olsa bile)
+        let resmiVar = !!window.RESMI_BANKA_LISTESI, resmiKod = {};
+        if(resmiVar) window.bkResmiKayitlar().forEach(function(x) { resmiKod[x.kod] = true; });
+        let eskiVarsayilan = function(kod) { kod = String(kod || '').replace(/\D/g, ''); return resmiVar && kod.length === 12 && /016$/.test(kod) && !resmiKod[kod]; };
+        kopyalar.forEach(function(k) {
+            let hatali = {};
+            (k.transferler || []).forEach(function(t) {
+                if(!t || !(t.ilVarsayilan || eskiVarsayilan(t.bilgeBankaKodu))) return;
+                if(t.bilgeBankaKodu) hatali[String(t.bilgeBankaKodu).replace(/\D/g, '')] = true;
+                delete t.bilgeBankaKodu; delete t.ilKodu; delete t.ilVarsayilan; degisti = true;
+            });
+            let kk = String(k.bilgeBankaKodu || '').replace(/\D/g, '');
+            if(kk && (hatali[kk] || eskiVarsayilan(kk)) && !k.banka28Kilit) { k.bilgeBankaKodu = ''; k.bilgeBankaKoduManuel = false; degisti = true; }
+            (k.transferler || []).forEach(function(t) {
+                if(!t || t.bilgeBankaKodu || !t.eftKodu) return;
+                let r = window.bkResmiKodBul(t.eftKodu, t.subeKodu, t.subeAdi, t.bankaAdi);
+                if(!r.kod) return;
+                t.bilgeBankaKodu = r.kod; t.ilKodu = r.kod.slice(9); degisti = true;
+                if(!k.banka28Kilit && !String(k.bilgeBankaKodu || '').replace(/\D/g, '')) k.bilgeBankaKodu = r.kod;
+            });
+        });
+        return degisti;
+    };
+
     // 12 haneli BİLGE 28. kutu kodu (EFT4 + Şube5 + İl3) → banka ve şube adı
     window.cozumleBilgeBankaKodu = function(kod12) {
         let temiz = String(kod12 || '').replace(/\D/g, '');
         if(temiz.length !== 12) return null;
+        let resmi = window.bkResmiKayitlar ? window.bkResmiKayitlar().find(function(x) { return x.kod === temiz; }) : null;
+        if(resmi) return { kod: temiz, bankaAdi: resmi.banka, subeAdi: resmi.subeAdi, tamAd: (resmi.banka + ' — ' + resmi.subeAdi).trim(), resmi: true };
         let eft = temiz.slice(0, 4), sube = temiz.slice(4, 9);
         let eftInt = parseInt(eft, 10), subeInt = parseInt(sube, 10);
         let eftEs = function(x) { return String(x.eft_kodu || '').padStart(4, '0') === eft || parseInt(x.eft_kodu, 10) === eftInt; };
@@ -16363,15 +16522,14 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         }
         bankaMetni = bankaMetni.replace(/\s+Şube\s*:?\s*$/i, '').trim();
 
-        if(!window._bankaCache && typeof window.bankaVerisiYukle === 'function') {
+        try { await window.bkResmiListeYukle(); } catch(e) {}
+        if(!window.RESMI_BANKA_LISTESI && !window._bankaCache && typeof window.bankaVerisiYukle === 'function') {
             try { await window.bankaVerisiYukle(); } catch(e) {}
         }
         let kayit = (eftKodu && subeKodu) ? window.bkBankaBul(eftKodu, subeKodu) : null;
-        let ilHam = kayit ? String(kayit.il_kodu || '').replace(/\D/g, '') : '';
-        let ilKodu = ilHam ? ilHam.padStart(3, '0').slice(-3) : '';
-        let ilVarsayilan = false;
-        if(!ilKodu) ilKodu = window.bkIlKoduMetinden(subeMetni + ' ' + (kayit ? kayit.sube_adi : '') + ' ' + bankaMetni);
-        if(!ilKodu && eftKodu && subeKodu) { ilKodu = '016'; ilVarsayilan = true; }
+        // 12 haneli kod YALNIZ resmi banka listesinden gelir; il kodu tahmin edilmez (eski "016 varsayılan" kaldırıldı)
+        let bankaCoz = eftKodu ? window.bkResmiKodBul(eftKodu, subeKodu, subeMetni, bankaMetni) : { durum: 'yok', kod: '', adaylar: [] };
+        let ilKodu = bankaCoz.kod ? bankaCoz.kod.slice(9) : '';
 
         // Tutar / döviz / tarih / fatura bilgisi
         let tutarM = metin.match(/Toplam\s+Tutar[ıi]?\s*[:\s]+(\d[\d.,]*)/) || metin.match(/(?:Transfer\s*)?Tutar[ıi]?\s*[:\s]+(\d[\d.,]*)/i);
@@ -16384,8 +16542,9 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
 
         return {
             belgeId: belgeId,
-            bilgeBankaKodu: (eftKodu && subeKodu && ilKodu) ? eftKodu + subeKodu + ilKodu : '',
-            ilVarsayilan: ilVarsayilan,
+            bilgeBankaKodu: bankaCoz.kod || '',
+            bankaKoduDurum: eftKodu ? bankaCoz.durum : '',
+            bankaKoduAdaylar: bankaCoz.durum === 'coklu' ? bankaCoz.adaylar.map(function(a) { return a.kod; }) : [],
             eftKodu: eftKodu,
             subeKodu: subeKodu,
             ilKodu: ilKodu,
@@ -18163,7 +18322,9 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
                 if(e.target && e.target.id === 'bk-banka-kod-val') {
                     let c = window.cozumleBilgeBankaKodu(e.target.textContent);
                     let el = document.getElementById('bk-banka-ad');
-                    if(el) el.textContent = c ? c.tamAd : (e.target.textContent.replace(/\D/g, '').length === 12 ? 'Banka listesinde bulunamadı' : '-');
+                    let kodYaz = e.target.textContent.replace(/\D/g, '');
+                    if(el) el.textContent = c ? (c.bankaAdi && !/^Şube:/.test(c.subeAdi || '') ? window.bkBanka28Ad(c.bankaAdi, kodYaz.slice(4, 9), c.subeAdi) : c.tamAd)
+                        : (kodYaz.length === 12 ? 'Banka listesinde bulunamadı' : '-');
                 }
                 let es = e.target && e.target.dataset && e.target.dataset.es;
                 if(!es) return;
@@ -18207,11 +18368,13 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         // Eski "(firma kaydından)" hatasıyla transfer yokken sızan firma banka kodunu transfer varmış gibi gösterme
         let sizmisFirmaKodu = !gercekTransferVar && !d.banka28Kilit && !d.bilgeBankaKoduManuel && sabBankaKod && kayitliKod === sabBankaKod;
         let bankaKod = (sizmisFirmaKodu ? '' : kayitliKod) || transferKodu || (son && son.bilgeBankaKodu) || '';
-        let ilVarsayilan = !!(son && son.ilVarsayilan && bankaKod === son.bilgeBankaKodu);
-        if(!bankaKod && son && son.eftKodu && son.subeKodu) {
-            let il = window.bkIlKoduMetinden((son.subeAdi || '') + ' ' + (son.bankaAdi || ''));
-            if(!il) { il = '016'; ilVarsayilan = true; }
-            bankaKod = son.eftKodu + son.subeKodu + il;
+        // Kod resmi listeden kesin çözülemezse BOŞ kalır; adaylar gösterilir (asla il/şube tahmini yapılmaz)
+        let bankaCoz = null;
+        window._bkBankaAdayBaglam = null;
+        if(!bankaKod && son && son.eftKodu) {
+            bankaCoz = window.bkResmiKodBul(son.eftKodu, son.subeKodu, son.subeAdi, son.bankaAdi);
+            if(bankaCoz.kod) bankaKod = bankaCoz.kod;
+            else window._bkBankaAdayBaglam = { eft: son.eftKodu, sube: son.subeKodu };
         }
         let bkEl = document.getElementById('bk-bilge-banka-kod');
         if(bkEl) {
@@ -18221,9 +18384,19 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
             let eksikNot = (!bankaKod && !gercekTransferVar)
                 ? ' <span class="no-print" style="font-size:10px;color:var(--text-muted);font-family:inherit;">Transfer formu bekleniyor</span>'
                 : '';
+            let adayHtml = '';
+            if(!bankaKod && bankaCoz && son) {
+                let ea = function(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function(c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); };
+                let formSube = [son.subeKodu, son.subeAdi].filter(Boolean).join(' ');
+                adayHtml = '<div class="no-print bk-banka-aday" data-html2canvas-ignore="true" style="font-size:11px;color:var(--warning);font-family:inherit;margin-top:4px;line-height:1.5;">⚠️ Şube resmi banka listesinde ' +
+                    (bankaCoz.adaylar.length ? 'kesin bulunamadı (' + ea(formSube) + '). Doğru şubeyi seçin:' : 'bulunamadı (' + ea(formSube) + '). 12 haneli kodu elle yazıp 💾 Kaydet\'e basın.') +
+                    bankaCoz.adaylar.map(function(a) {
+                        return '<br><button type="button" class="copy-btn" style="font-size:11px;margin-top:2px;" title="Seçince 28. kutuya yazılır ve araca kaydedilir" onclick="window.bkBankaAdaySec(\'' + a.kod + '\')">' +
+                            a.kod + ' — ' + ea(a.subeAdi) + (a.kodEsit ? ' (formdaki şube no)' : '') + '</button>';
+                    }).join('') + '</div>';
+            }
             bkEl.innerHTML = duz('bk-banka-kod-val', bankaKod, '12 hane') + kopyaBtn(bankaKod) +
-                (ilVarsayilan ? ' <span class="no-print" style="font-size:10px;color:var(--warning);font-family:inherit;" title="Şube adında il bulunamadı; il kodu Bursa (016) varsayıldı">(il: 016 varsayılan)</span>' : '') +
-                eksikNot + firmaOneriBtn;
+                eksikNot + firmaOneriBtn + adayHtml;
         }
         let cozulen = bankaKod ? window.cozumleBilgeBankaKodu(bankaKod) : null;
         let sonBanka = son ? [son.bankaAdi, son.subeAdi].filter(Boolean).join(' — ') : '';
@@ -18626,16 +18799,11 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         if(!window._bankaCache && typeof window.bankaVerisiYukle === 'function') {
             try { await window.bankaVerisiYukle(); } catch(e) {}
         }
-        // İl kodu eksik kalmış transferleri banka listesiyle tamamla
+        if(typeof window.bkResmiListeYukle === 'function') { try { await window.bkResmiListeYukle(); } catch(e) {} }
         let eskiSayi = (d.transferler || []).length;
         if(eskiSayi) d.transferler = window.bkTransferTekil(d.transferler);
-        (d.transferler || []).forEach(function(t) {
-            if(t.bilgeBankaKodu || !t.eftKodu || !t.subeKodu) return;
-            let k = window.bkBankaBul(t.eftKodu, t.subeKodu);
-            let il = k ? String(k.il_kodu || '').replace(/\D/g, '') : '';
-            if(!il) il = window.bkIlKoduMetinden((t.subeAdi || '') + ' ' + (t.bankaAdi || ''));
-            if(il) { t.ilKodu = il.padStart(3, '0').slice(-3); t.bilgeBankaKodu = t.eftKodu + t.subeKodu + t.ilKodu; d.bilgeBankaKodu = t.bilgeBankaKodu; }
-        });
+        // Eski "il: 016 varsayılan" kodlarını sil, eksik kodları yalnız resmi banka listesinden tamamla
+        if(typeof window.bkBankaKodlariniOnar === 'function' && window.bkBankaKodlariniOnar(d) && typeof window.saveData === 'function') { window.saveData('decl'); window.saveData('firm'); }
         // Mükerrer transfer kayıtları temizlendiyse tüm kopyalara yansıt ve kaydet
         if(eskiSayi && d.transferler.length !== eskiSayi) {
             let sasi = String(d.sasi || '').toLocaleUpperCase('tr');
@@ -31773,7 +31941,7 @@ window._gunlukOtoYedek = function() {
 })();
 
 </script>
-<script src="tse-baglanti.js?v=168"></script>
+<script src="tse-baglanti.js?v=169"></script>
 <script src="denetim-motoru.js?v=2026-12-03-d5"></script>
 <script src="evrak-cikarici.js?v=2026-11-08-c2"></script>
 </body>
