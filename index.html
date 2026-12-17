@@ -8943,7 +8943,7 @@ window.isoToTr = function(iso) {
 
 // ═══════════════════════════════════════════════════════════════
 // GELECEK ARAÇ — TEK TIKLA 4'LÜ PAKET (APM + TSE Tutanağı + ULM + Egzoz)
-// Gelen Araçlar'daki motoru (window.TSE.tse3LuPaketUret, tse-baglanti.js?v=170) AYNEN
+// Gelen Araçlar'daki motoru (window.TSE.tse3LuPaketUret, tse-baglanti.js?v=171) AYNEN
 // kullanır; burada yalnızca veri toplanır, Drive klasörü sağlanır ve sonuç
 // bağlantıları Gelecek Araç kaydına yazılır.
 // ═══════════════════════════════════════════════════════════════
@@ -9069,7 +9069,7 @@ window.gelecekDortluPaketUret = async function() {
     if (window.denetimKilitKontrol && !window.denetimKilitKontrol(arac.sasi, "TSE 4'lü paket")) return;
     if (!arac.firma || !arac.marka) { alert('⚠️ Drive klasörü için Firma ve Marka alanları gerekli.'); return; }
     if (!window.TSE || typeof window.TSE.tse3LuPaketUret !== 'function') {
-        alert('⚠️ TSE paket modülü (tse-baglanti.js?v=170) yüklenemedi. Sayfayı yenileyip tekrar deneyin.');
+        alert('⚠️ TSE paket modülü (tse-baglanti.js?v=171) yüklenemedi. Sayfayı yenileyip tekrar deneyin.');
         return;
     }
     if (btn) { btn.disabled = true; btn.style.opacity = '.6'; }
@@ -16316,7 +16316,8 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
     };
 
     // ─── MOTOR NUMARASI KURALI (Beyanname kartı 2. bölüm, 17.12.2026) ─────
-    // Öncelik: araç bazında açık "İhtiyaca Binaen" > 4 ÖTV muafiyetli firma > diğer firma TPS ÖTV muafiyeti > belirsiz (tahmin yok).
+    // Tek kural (17.12.2026 21:19): TPS ÖTV muafiyeti (4 firma dahil, araçta açık "İhtiyaca Binaen" yoksa) → BEV 0, diğer ".";
+    // İhtiyaca Binaen → Kuzey Amerika (ABD/Meksika/Kanada) şasi son 8, diğer ülkeler gerçek motor no; belirsiz → uyarı (tahmin yok).
     window.BK_OTV_MUAF_FIRMALAR = ['SAMNU GT', 'FF OTOMOTIV', 'MASKAR', 'SANDIKCI'];
     window.BK_ABD_MARKALAR = ['CHEVROLET', 'CADILLAC', 'GMC', 'DODGE', 'RAM', 'JEEP', 'BUICK', 'CHRYSLER', 'LINCOLN', 'HUMMER', 'PONTIAC', 'TESLA'];
     window.BK_ABD_FORD_MODELLER = ['F 150', 'F150', 'MUSTANG', 'BRONCO', 'EXPEDITION', 'EXPLORER', 'RANGER'];
@@ -16335,7 +16336,8 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         let abdMarka = window.BK_ABD_MARKALAR.some(var_) || (var_('FORD') && window.BK_ABD_FORD_MODELLER.some(var_));
         let vin = String(d.sasi || '').replace(/\s/g, '').toUpperCase();
         let mense = window.bkMotorSade(d.mensei);
-        return /^[145]/.test(vin) || abdMarka || / 400 /.test(mense) || mense.indexOf(' AMERIKA ') > -1;
+        // Kuzey Amerika (ABD/Meksika/Kanada): VIN 1-5, Amerikan marka listesi ya da menşe 400 ABD / 404 Kanada / 412 Meksika
+        return /^[1-5]/.test(vin) || abdMarka || / (400|404|412) /.test(mense) || / (AMERIKA|KANADA|MEKSIKA) /.test(mense);
     };
     // Yalnız elektrikli (BEV) mi? Hibrit / PHEV / yakıtlı motor saf elektrik sayılmaz
     window.bkSafElektrikMi = function(d) {
@@ -16371,18 +16373,13 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         if(dortFirma ? ihtiyaca(ack) : ihtiyaca(otvMetin)) {
             if(window.bkAmerikanAracMi(d)) {
                 let vin = String(d.sasi || '').replace(/\s/g, '').toUpperCase();
-                return vin.length >= 8 ? sonuc(vin.slice(-8), 'İhtiyaca Binaen · Amerikan — Şasi Son 8', '', true)
-                    : sonuc('', 'İhtiyaca Binaen · Amerikan — Şasi Son 8', '⚠ Şasi No (VIN) eksik; motor numarası için son 8 hane alınamadı');
+                return vin.length >= 8 ? sonuc(vin.slice(-8), 'İhtiyaca Binaen · ABD/Meksika/Kanada — Şasi Son 8', '', true)
+                    : sonuc('', 'İhtiyaca Binaen · ABD/Meksika/Kanada — Şasi Son 8', '⚠ Şasi No (VIN) eksik; motor numarası için son 8 hane alınamadı');
             }
-            return sonuc(gercek, 'İhtiyaca Binaen · Amerikan dışı — Gerçek Motor No', gercek ? '' : '⚠ Motor numarası mutlaka girilmeli (İhtiyaca Binaen — Amerikan dışı)');
+            return sonuc(gercek, 'İhtiyaca Binaen · Amerikan dışı — Gerçek Motor No', gercek ? '' : '⚠ Motor numarası mutlaka girilmeli');
         }
-        // 3) ÖTV muafiyetli 4 firma
-        if(dortFirma) {
-            if(yk.bev) return sonuc('0', 'TPS ÖTV Muafiyet · Saf Elektrik — 0', '', true);
-            return sonuc(gercek, 'TPS ÖTV Muafiyet · ' + (yk.bilinen ? 'Yakıtlı/Hibrit' : 'Yakıt belirsiz') + ' — Gerçek Motor No', gercek ? '' : '⚠ Motor numarası mutlaka girilmeli');
-        }
-        // 4) Diğer firma + TPS ÖTV muafiyeti
-        if(otvMetin) {
+        // 3) TPS ÖTV muafiyeti: 4 firma ya da TPS muafiyet no / açıklaması olan diğer firmalar
+        if(dortFirma || otvMetin) {
             if(yk.bev) return sonuc('0', 'TPS ÖTV Muafiyet · Saf Elektrik — 0', '', true);
             if(!yk.bilinen) return sonuc('', 'TPS ÖTV Muafiyet', '⚠ Yakıt türü belirsiz; motor numarası kuralı belirlenemedi');
             return sonuc('.', 'TPS ÖTV Muafiyet · Yakıtlı/Hibrit — Nokta (.)', '', true);
@@ -32040,7 +32037,7 @@ window._gunlukOtoYedek = function() {
 })();
 
 </script>
-<script src="tse-baglanti.js?v=170"></script>
+<script src="tse-baglanti.js?v=171"></script>
 <script src="denetim-motoru.js?v=2026-12-03-d5"></script>
 <script src="evrak-cikarici.js?v=2026-11-08-c2"></script>
 </body>
