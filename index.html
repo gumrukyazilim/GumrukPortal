@@ -3520,6 +3520,7 @@ div[style*="position: relative"] > input {
                     <div class="byn-item"><span class="byn-label">Şasi No (VIN)</span><span class="byn-val" id="bk-sasi">-</span></div>
                     <div class="byn-item"><span class="byn-label">Marka / Model / Yıl / Renk</span><span class="byn-val" id="bk-marka-model">-</span></div>
                     <div class="byn-item"><span class="byn-label">Araç Ticari Adı</span><span class="byn-val" id="bk-ticari-ad">-</span></div>
+                    <div class="byn-item bk-motor-no-satir"><span class="byn-label" style="color:#dc2626;-webkit-print-color-adjust:exact;print-color-adjust:exact;">Motor Numarası</span><span class="byn-val" id="bk-motor-no">-</span></div>
                     <div class="byn-item"><span class="byn-label">GTİP Kodu</span><span class="byn-val" id="bk-gtip">-</span></div>
                     <div class="byn-item"><span class="byn-label">Motor Gücü (kW)</span><span class="byn-val" id="bk-motor-guc">-</span></div>
                     <div class="byn-item"><span class="byn-label">Motor Silindir Hacmi (cm³)</span><span class="byn-val" id="bk-motor-hacim">-</span></div>
@@ -8942,7 +8943,7 @@ window.isoToTr = function(iso) {
 
 // ═══════════════════════════════════════════════════════════════
 // GELECEK ARAÇ — TEK TIKLA 4'LÜ PAKET (APM + TSE Tutanağı + ULM + Egzoz)
-// Gelen Araçlar'daki motoru (window.TSE.tse3LuPaketUret, tse-baglanti.js?v=169) AYNEN
+// Gelen Araçlar'daki motoru (window.TSE.tse3LuPaketUret, tse-baglanti.js?v=170) AYNEN
 // kullanır; burada yalnızca veri toplanır, Drive klasörü sağlanır ve sonuç
 // bağlantıları Gelecek Araç kaydına yazılır.
 // ═══════════════════════════════════════════════════════════════
@@ -9068,7 +9069,7 @@ window.gelecekDortluPaketUret = async function() {
     if (window.denetimKilitKontrol && !window.denetimKilitKontrol(arac.sasi, "TSE 4'lü paket")) return;
     if (!arac.firma || !arac.marka) { alert('⚠️ Drive klasörü için Firma ve Marka alanları gerekli.'); return; }
     if (!window.TSE || typeof window.TSE.tse3LuPaketUret !== 'function') {
-        alert('⚠️ TSE paket modülü (tse-baglanti.js?v=169) yüklenemedi. Sayfayı yenileyip tekrar deneyin.');
+        alert('⚠️ TSE paket modülü (tse-baglanti.js?v=170) yüklenemedi. Sayfayı yenileyip tekrar deneyin.');
         return;
     }
     if (btn) { btn.disabled = true; btn.style.opacity = '.6'; }
@@ -16314,6 +16315,92 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         return cache.find(function(b) { return sn(b.eft_kodu) === e && sn(b.sube_kodu) === s; }) || null;
     };
 
+    // ─── MOTOR NUMARASI KURALI (Beyanname kartı 2. bölüm, 17.12.2026) ─────
+    // Öncelik: araç bazında açık "İhtiyaca Binaen" > 4 ÖTV muafiyetli firma > diğer firma TPS ÖTV muafiyeti > belirsiz (tahmin yok).
+    window.BK_OTV_MUAF_FIRMALAR = ['SAMNU GT', 'FF OTOMOTIV', 'MASKAR', 'SANDIKCI'];
+    window.BK_ABD_MARKALAR = ['CHEVROLET', 'CADILLAC', 'GMC', 'DODGE', 'RAM', 'JEEP', 'BUICK', 'CHRYSLER', 'LINCOLN', 'HUMMER', 'PONTIAC', 'TESLA'];
+    window.BK_ABD_FORD_MODELLER = ['F 150', 'F150', 'MUSTANG', 'BRONCO', 'EXPEDITION', 'EXPLORER', 'RANGER'];
+    window.bkMotorSade = function(s) {
+        let h = { 'Ç': 'C', 'Ğ': 'G', 'İ': 'I', 'I': 'I', 'Ö': 'O', 'Ş': 'S', 'Ü': 'U' };
+        return ' ' + String(s || '').toLocaleUpperCase('tr').replace(/[ÇĞİIÖŞÜ]/g, function(c) { return h[c] || c; }).replace(/[^A-Z0-9]+/g, ' ').trim() + ' ';
+    };
+    window.bkOtvMuafFirmaMi = function(firma) {
+        let f = window.bkMotorSade(firma);
+        return window.BK_OTV_MUAF_FIRMALAR.some(function(k) { return f.indexOf(' ' + k + ' ') > -1; });
+    };
+    window.bkAmerikanAracMi = function(d) {
+        d = d || {}; let ts = d.tseSablon || {};
+        let m = window.bkMotorSade([d.marka, d.model, d.ticariAd, ts['tse-marka'], ts['tse-ticariAd']].join(' '));
+        let var_ = function(k) { return m.indexOf(' ' + k + ' ') > -1; };
+        let abdMarka = window.BK_ABD_MARKALAR.some(var_) || (var_('FORD') && window.BK_ABD_FORD_MODELLER.some(var_));
+        let vin = String(d.sasi || '').replace(/\s/g, '').toUpperCase();
+        let mense = window.bkMotorSade(d.mensei);
+        return /^[145]/.test(vin) || abdMarka || / 400 /.test(mense) || mense.indexOf(' AMERIKA ') > -1;
+    };
+    // Yalnız elektrikli (BEV) mi? Hibrit / PHEV / yakıtlı motor saf elektrik sayılmaz
+    window.bkSafElektrikMi = function(d) {
+        d = d || {}; let ts = d.tseSablon || {};
+        let y = window.bkMotorSade([d.yakitTuru, ts['tse-yakitTuru'], d.yakit].filter(Boolean).join(' '));
+        let cc = parseFloat(String(d.silindirHacmi || ts['tse-silindirHacmi'] || '').replace(',', '.')) || 0;
+        let elektrik = /ELEKTRIK|ELECTRIC| BEV /.test(y), hibrit = /HIBRIT|HYBRID|PHEV|PLUG/.test(y);
+        let yakitli = /BENZIN|DIZEL|DIESEL|PETROL|GASOLINE|LPG|CNG/.test(y);
+        return { bev: elektrik && !hibrit && !yakitli && !(cc > 0), bilinen: elektrik || hibrit || yakitli };
+    };
+    window.bkEvrakMotorNo = function(d) {
+        let ea = (d && d.evrakAlanlari) || {};
+        for(let k in ea) {
+            let v = ea[k];
+            if(!v || typeof v !== 'object' || !v.motorNo) continue;
+            let x = typeof v.motorNo === 'object' ? v.motorNo.deger : v.motorNo;
+            if(x != null && String(x).trim()) return String(x).trim().toUpperCase();
+        }
+        return '';
+    };
+    // Dönüş: { deger, kural, uyari, sabit } — sabit: değer kuraldan gelir (şasi son 8 / 0 / .), gerçek motor no değil
+    window.bkMotorNoKural = function(d) {
+        d = d || {};
+        let gercek = String(d.motorNo || '').trim() || window.bkEvrakMotorNo(d);
+        let dortFirma = window.bkOtvMuafFirmaMi(d.firma);
+        let ack = String(d.otvMuafiyetAck || '').trim();
+        let sab = (window.BEYANNAME_FIRMA_SABITLERI || {})[window.bkFirmaAnahtari ? window.bkFirmaAnahtari(d.firma) : ''] || {};
+        let otvMetin = sab.tpsOtvMuafiyetNo || ack || (window.getOtvDemcAck ? window.getOtvDemcAck(d) : '');
+        let ihtiyaca = function(s) { return window.bkMotorSade(s).indexOf(' IHTIYACA BINAEN ') > -1; };
+        let yk = window.bkSafElektrikMi(d);
+        let sonuc = function(deger, kural, uyari, sabit) { return { deger: deger || '', kural: kural || '', uyari: uyari || '', sabit: !!sabit }; };
+        // 1-2) İhtiyaca Binaen (4 firmada yalnız araç bazında açıkça yazılmışsa)
+        if(dortFirma ? ihtiyaca(ack) : ihtiyaca(otvMetin)) {
+            if(window.bkAmerikanAracMi(d)) {
+                let vin = String(d.sasi || '').replace(/\s/g, '').toUpperCase();
+                return vin.length >= 8 ? sonuc(vin.slice(-8), 'İhtiyaca Binaen · Amerikan — Şasi Son 8', '', true)
+                    : sonuc('', 'İhtiyaca Binaen · Amerikan — Şasi Son 8', '⚠ Şasi No (VIN) eksik; motor numarası için son 8 hane alınamadı');
+            }
+            return sonuc(gercek, 'İhtiyaca Binaen · Amerikan dışı — Gerçek Motor No', gercek ? '' : '⚠ Motor numarası mutlaka girilmeli (İhtiyaca Binaen — Amerikan dışı)');
+        }
+        // 3) ÖTV muafiyetli 4 firma
+        if(dortFirma) {
+            if(yk.bev) return sonuc('0', 'TPS ÖTV Muafiyet · Saf Elektrik — 0', '', true);
+            return sonuc(gercek, 'TPS ÖTV Muafiyet · ' + (yk.bilinen ? 'Yakıtlı/Hibrit' : 'Yakıt belirsiz') + ' — Gerçek Motor No', gercek ? '' : '⚠ Motor numarası mutlaka girilmeli');
+        }
+        // 4) Diğer firma + TPS ÖTV muafiyeti
+        if(otvMetin) {
+            if(yk.bev) return sonuc('0', 'TPS ÖTV Muafiyet · Saf Elektrik — 0', '', true);
+            if(!yk.bilinen) return sonuc('', 'TPS ÖTV Muafiyet', '⚠ Yakıt türü belirsiz; motor numarası kuralı belirlenemedi');
+            return sonuc('.', 'TPS ÖTV Muafiyet · Yakıtlı/Hibrit — Nokta (.)', '', true);
+        }
+        // 5) Belirsiz: tahmin yok
+        return sonuc('', '', '⚠ ÖTV muafiyet / İhtiyaca Binaen durumu seçilmemiş');
+    };
+    // Kartta gösterilecek: elle girilen motor no önceliklidir; kural sabit değerle uyuşmazsa uyarı
+    window.bkMotorNoGoster = function(d) {
+        d = d || {};
+        let oto = window.bkMotorNoKural(Object.assign({}, d, { motorNo: d.motorNoManuel ? '' : d.motorNo }));
+        let elle = d.motorNoManuel ? String(d.motorNo || '').trim() : '';
+        if(!elle) return Object.assign({ elle: false }, oto);
+        let uyari = oto.sabit && oto.deger && elle !== oto.deger
+            ? '⚠ Elle girilen değer kuralla uyuşmuyor; kural değeri: ' + oto.deger + ' (' + oto.kural + ')' : '';
+        return { deger: elle, kural: oto.kural ? oto.kural + ' · elle girildi' : 'Elle girildi', uyari: uyari, sabit: false, elle: true, oto: oto };
+    };
+
     // ─── RESMİ BANKA KODU LİSTESİ (BİLGE 28. kutu) ───────────────────────
     // Kaynak: banka-kodu-listesi.js (BANKA KODU LİSTESİ.xlsx). Kod HİÇBİR ZAMAN tahminle (il varsayılanı vb.) üretilmez:
     // şube resmi listede kesin bulunamazsa kod boş kalır, kullanıcı adaylardan seçer veya elle yazar.
@@ -18336,6 +18423,11 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         let tek = function(k) { return window.bkTeknikGecerli(k, ts['tse-' + k]) || window.bkTeknikGecerli(k, d[k]) || ''; };
         let birim = function(b) { return '<span class="bk-birim"> ' + b + '</span>'; };
         html('bk-ticari-ad', duz('bk-ticari-ad-val', tek('ticariAd') || d.model, '-') + kopyaBtn(tek('ticariAd') || d.model));
+        let motorNoK = typeof window.bkMotorNoGoster === 'function' ? window.bkMotorNoGoster(d) : { deger: '', kural: '', uyari: '' };
+        let kirmizi = 'color:#dc2626;-webkit-print-color-adjust:exact;print-color-adjust:exact;';
+        html('bk-motor-no', '<span style="' + kirmizi + 'font-weight:700;">' + duz('bk-motor-no-val', motorNoK.deger, 'Motor No') + '</span>' + kopyaBtn(motorNoK.deger) +
+            (motorNoK.kural ? ' <span class="bk-motor-kural" style="' + kirmizi + 'font-size:10px;font-family:inherit;">(' + esc(motorNoK.kural) + ')</span>' : '') +
+            (motorNoK.uyari ? '<div class="bk-motor-uyari" style="' + kirmizi + 'font-size:11px;font-weight:600;font-family:inherit;margin-top:2px;">' + esc(motorNoK.uyari) + '</div>' : ''));
         html('bk-motor-guc', duz('bk-motor-guc-val', tek('motorGucu'), '-') + birim('kW') + kopyaBtn(tek('motorGucu')));
         let mgEl = document.getElementById('bk-motor-guc-val');
         if(mgEl) mgEl.dataset.ilk = mgEl.textContent;
@@ -18551,6 +18643,9 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
             yakitTuru: yakitSecenek || yakitHam
         };
 
+        let motorNoGirilen = deger('bk-motor-no-val');
+        if(motorNoGirilen != null) motorNoGirilen = motorNoGirilen.replace(/\s+/g, '').toUpperCase();
+        let motorNoOto = typeof window.bkMotorNoKural === 'function' ? window.bkMotorNoKural(Object.assign({}, d, { motorNo: d.motorNoManuel ? '' : d.motorNo })).deger : '';
         let transferler = [];
         document.querySelectorAll('#bk-transfer-listesi .bk-transfer-satir').forEach(function(row) {
             let al = function(k) { return metin(row.querySelector('[data-alan="' + k + '"]')); };
@@ -18577,6 +18672,10 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         let uygula = function(k) {
             if(!k || (k !== d && (!hedefSasi || String(k.sasi || '').toLocaleUpperCase('tr') !== hedefSasi))) return;
             k.atrNo = atrNo; k.atrTarih = atrTarih;
+            if(motorNoGirilen != null) {
+                if(!motorNoGirilen || motorNoGirilen === motorNoOto) { if(k.motorNoManuel) { k.motorNo = ''; k.motorNoManuel = false; } }
+                else { k.motorNo = motorNoGirilen; k.motorNoManuel = true; }
+            }
             if(rejimGirilen) {
                 k.rejimKodu = rejimGirilen;
                 if(rejimGirilen !== rejimOto) k.rejimKoduManuel = true;
@@ -31941,7 +32040,7 @@ window._gunlukOtoYedek = function() {
 })();
 
 </script>
-<script src="tse-baglanti.js?v=169"></script>
+<script src="tse-baglanti.js?v=170"></script>
 <script src="denetim-motoru.js?v=2026-12-03-d5"></script>
 <script src="evrak-cikarici.js?v=2026-11-08-c2"></script>
 </body>
