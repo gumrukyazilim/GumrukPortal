@@ -416,7 +416,9 @@ function tsePaketSonucGoster(result) {
     araclariGetir: async function (firmaId) {
       const res = await H.jsonp({ action: "hizliAracKlasorleri", firmaId: firmaId }, 90000);
       if (!res || !res.success) throw new Error((res && res.error) || "Araç klasörleri okunamadı.");
-      return res.araclar || [];
+      const araclar = res.araclar || [];
+      if (res.sinirda) araclar.sinirda = true; // liste yarım: ekranda söylenir
+      return araclar;
     },
     // Link/ID/şasi/ad ile tüm Drive'da arama. Şasi Drive adlarında yoksa portalın salt okunur
     // arşiv araması (köprü klasorAra) denenir; klasör OLUŞTURULMAZ.
@@ -627,6 +629,7 @@ function tsePaketSonucGoster(result) {
         if (H._durum.istek !== istek) return; // bu arada başka firma seçildi
         H._durum.araclar = araclar;
         H._listeCiz(ov);
+        if (araclar.sinirda) H._mesaj(ov, "Bu firmada klasör çok olduğu için liste tamamlanamadı; aradığınız araç yoksa şasiyi yazıp \"🔎 Tüm Drive\" ile arayın.", "uyari");
       } catch (err) {
         if (H._durum.istek !== istek) return;
         liste.replaceChildren();
@@ -645,6 +648,7 @@ function tsePaketSonucGoster(result) {
       if (a.cocSayisi !== undefined) parca.push(a.cocSayisi ? a.cocSayisi + " CoC PDF" : "⚠️ CoC adlı PDF yok");
       if (a.tarih) parca.push(new Date(a.tarih).toLocaleDateString("tr-TR"));
       if (!(a.sasiler || []).length) parca.push("şasi adda yok");
+      if (a.durum) parca.push("⚠️ " + a.durum);
       alt.textContent = parca.join(" · ");
       k.appendChild(ad); k.appendChild(alt);
       k.addEventListener("click", function () { H._sec(ov, a); });
@@ -687,7 +691,7 @@ function tsePaketSonucGoster(result) {
         k.style.boxShadow = secili ? "0 0 0 2px rgba(37,99,235,.25)" : "none";
       });
       ov.querySelector('[data-hp="secili"]').textContent = "✅ Seçilen klasör: " + [aday.firma, aday.marka, aday.ad].filter(Boolean).join(" / ");
-      H._mesaj(ov, oneri ? "" : "Klasör adında şasi yok; Şasi No alanına elle yazın.", oneri ? "" : "uyari");
+      H._mesaj(ov, oneri ? "" : "Klasör adında şasi yok" + (aday.durum ? " (" + aday.durum + ")" : "") + "; Şasi No alanına elle yazın.", oneri ? "" : "uyari");
     },
     // Tüm Drive'da (link/ID/şasi/ad) arama; sonuçlar aynı listede gösterilir.
     _bul: async function (ov, kaynak) {
