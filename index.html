@@ -8943,7 +8943,7 @@ window.isoToTr = function(iso) {
 
 // ═══════════════════════════════════════════════════════════════
 // GELECEK ARAÇ — TEK TIKLA 4'LÜ PAKET (APM + TSE Tutanağı + ULM + Egzoz)
-// Gelen Araçlar'daki motoru (window.TSE.tse3LuPaketUret, tse-baglanti.js?v=173) AYNEN
+// Gelen Araçlar'daki motoru (window.TSE.tse3LuPaketUret, tse-baglanti.js?v=174) AYNEN
 // kullanır; burada yalnızca veri toplanır, Drive klasörü sağlanır ve sonuç
 // bağlantıları Gelecek Araç kaydına yazılır.
 // ═══════════════════════════════════════════════════════════════
@@ -9069,7 +9069,7 @@ window.gelecekDortluPaketUret = async function() {
     if (window.denetimKilitKontrol && !window.denetimKilitKontrol(arac.sasi, "TSE 4'lü paket")) return;
     if (!arac.firma || !arac.marka) { alert('⚠️ Drive klasörü için Firma ve Marka alanları gerekli.'); return; }
     if (!window.TSE || typeof window.TSE.tse3LuPaketUret !== 'function') {
-        alert('⚠️ TSE paket modülü (tse-baglanti.js?v=173) yüklenemedi. Sayfayı yenileyip tekrar deneyin.');
+        alert('⚠️ TSE paket modülü (tse-baglanti.js?v=174) yüklenemedi. Sayfayı yenileyip tekrar deneyin.');
         return;
     }
     if (btn) { btn.disabled = true; btn.style.opacity = '.6'; }
@@ -18331,6 +18331,22 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         Object.keys(window.firmData || {}).forEach(function(f) { (window.firmData[f] || []).forEach(isle); });
         return degisti;
     };
+    // Not satırı: kaydın not alanı doluysa Gönderici satırının altına eklenir, boşsa hiç oluşturulmaz
+    // (gizlemek yetmez: yazdırma ve PDF stilleri .byn-item satırlarını zorla gösterir).
+    window.bkNotSatiri = function(d) {
+        let eski = document.getElementById('bk-not-satir');
+        if(eski) eski.remove();
+        let metin = String(!d || d.not == null ? '' : d.not).trim();
+        let gonderici = document.getElementById('bk-gonderici');
+        if(!metin || !gonderici) return;
+        let satir = document.createElement('div');
+        satir.id = 'bk-not-satir';
+        satir.className = 'byn-item';
+        satir.setAttribute('style', 'grid-column: span 2;');
+        satir.innerHTML = '<span class="byn-label">Not</span><span class="byn-val" style="font-family:inherit;"></span>';
+        satir.lastChild.textContent = metin;
+        gonderici.parentNode.insertAdjacentElement('afterend', satir);
+    };
     window.bkKartDoldur = function() {
         let a = window._bkAktif;
         if(!a || !document.getElementById('byn-print-area')) return;
@@ -18432,6 +18448,7 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
                 (na.kaynak && na.kaynak !== 'kayıt' ? ' <span class="no-print" style="font-size:10px;color:var(--warning);font-family:inherit;" title="Araç kaydında net ağırlık yok; CoC metninden okundu">(' + esc(na.kaynak) + ')</span>' : '') +
                 kopyaBtn(na.kopya);
         }
+        window.bkNotSatiri(d);
         let html = function(id, h) { let el = document.getElementById(id); if(el) el.innerHTML = h; };
         let tutarYaz = function(v) { return v ? (window.formatNumber ? window.formatNumber(v) : v) : ''; };
         html('bk-arac-fatura-no-tarih', duz('bk-fatura-no', d.faturaNo, 'No', 'fno') + ' / ' + duz('bk-fatura-tarih', d.faturaTarih || d.faturaTarihi, 'GG.AA.YYYY', 'ftar') + kopyaBtn(d.faturaNo));
@@ -32127,7 +32144,7 @@ window._gunlukOtoYedek = function() {
 })();
 
 </script>
-<script src="tse-baglanti.js?v=173"></script>
+<script src="tse-baglanti.js?v=174"></script>
 <script src="denetim-motoru.js?v=2026-12-23-d6"></script>
 <script src="evrak-cikarici.js?v=2026-12-23-c3"></script>
 </body>
