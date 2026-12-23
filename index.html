@@ -8943,7 +8943,7 @@ window.isoToTr = function(iso) {
 
 // ═══════════════════════════════════════════════════════════════
 // GELECEK ARAÇ — TEK TIKLA 4'LÜ PAKET (APM + TSE Tutanağı + ULM + Egzoz)
-// Gelen Araçlar'daki motoru (window.TSE.tse3LuPaketUret, tse-baglanti.js?v=177) AYNEN
+// Gelen Araçlar'daki motoru (window.TSE.tse3LuPaketUret, tse-baglanti.js?v=178) AYNEN
 // kullanır; burada yalnızca veri toplanır, Drive klasörü sağlanır ve sonuç
 // bağlantıları Gelecek Araç kaydına yazılır.
 // ═══════════════════════════════════════════════════════════════
@@ -9069,7 +9069,7 @@ window.gelecekDortluPaketUret = async function() {
     if (window.denetimKilitKontrol && !window.denetimKilitKontrol(arac.sasi, "TSE 4'lü paket")) return;
     if (!arac.firma || !arac.marka) { alert('⚠️ Drive klasörü için Firma ve Marka alanları gerekli.'); return; }
     if (!window.TSE || typeof window.TSE.tse3LuPaketUret !== 'function') {
-        alert('⚠️ TSE paket modülü (tse-baglanti.js?v=177) yüklenemedi. Sayfayı yenileyip tekrar deneyin.');
+        alert('⚠️ TSE paket modülü (tse-baglanti.js?v=178) yüklenemedi. Sayfayı yenileyip tekrar deneyin.');
         return;
     }
     if (btn) { btn.disabled = true; btn.style.opacity = '.6'; }
@@ -16687,6 +16687,7 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
                     // Eski kayıttaki dolu alanları koru, yenileri ekle
                     let eski = liste[i], yeni = Object.assign({}, eski);
                     Object.keys(t).forEach(function(k) { if(t[k]) yeni[k] = t[k]; });
+                    if(/\/\d{1,3}$/.test(String(eski.belgeId || '').trim()) && !/\/\d{1,3}$/.test(String(t.belgeId || '').trim())) yeni.belgeId = eski.belgeId;
                     liste[i] = yeni;
                 } else liste.push(t);
                 kayit.transferler = window.bkTransferTekil(liste);
@@ -17060,7 +17061,7 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
     // Metindeki ilk yabancı şirket unvanı (gönderici). "KG" hem şirket türü hem kilogramdır: "2.618 KG", "Rohmasse (kg)" unvan sayılmaz.
     window.bkGondericiUnvanBul = function(metin, enCokSatir, tasima) {
         let SIRKET = /\b(GMBH|AG|S\.?\s?P\.?\s?A\.?|S\.?R\.?L\.?|LTD|LIMITED|LLC|INC|B\.V\.|KG|SARL|S\.A\.|OY|AB)\b\.?/;
-        let HARIC = /T[UÜ]RK|ISTANBUL|OTOMOT|MOTORLU|SANAY|T[I]CARET|A\.?\s?Ş|LIM[I]TED\s+Ş|FIRMA|COMPANY|SAYIN/, TASIMA = /TRANS\b|LOJ[I]ST|SPED|ROAD|DSV|SCHENKER/;
+        let HARIC = /T[UÜ]RK|ISTANBUL|OTOMOT|MOTORLU|SANAY|T[I]CARET|A\.?\s?Ş|LIM[I]TED\s+Ş|FIRMA|COMPANY|SAYIN|\bITH\b|\bIHR\b|ПОЛУЧАТЕЛ/, TASIMA = /TRANS\b|LOJ[I]ST|SPED|ROAD|DSV|SCHENKER/;
         let st = String(metin || '').split(/\n|•|·/).map(function(x) { return x.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
         for(let i = 0; i < Math.min(st.length, enCokSatir); i++) {
             // "Firma CK VIP Rent GmbH, An der …": baştaki hitap atılır
@@ -17084,6 +17085,38 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         let n = function(v) { return String(v || '').replace(KOD, '').toLocaleUpperCase('tr').replace(/İ/g, 'I').replace(/\b(GMBH|AG|KG|CO|LTD|SPA|SRL|INH)\b/g, '').replace(/[^A-Z0-9ÇĞÖŞÜÄ]/g, ''); };
         let a = n(mevcut), b = n(yeniUnvan);
         return KOD.test(String(mevcut || '')) && !!a && !!b && a.indexOf(b) === -1 && b.indexOf(a) === -1;
+    };
+    // Karttaki dolu teknik değer belgedekiyle çelişirse kart kalır, uyarı çıkar. Eksik ticari ad ("S580" ~ "S580 4MATIC") sessizce atlanır.
+    window.bkTeknikKoru = function(arac, teknik, uyarilar) {
+        let ts = arac.tseSablon || {}, AD = { motorGucu: 'Motor gücü', silindirHacmi: 'Silindir hacmi', silindirSayisi: 'Silindir sayısı', ticariAd: 'Ticari ad' };
+        let sade = function(v) { return String(v == null ? '' : v).toLocaleUpperCase('tr').replace(/İ/g, 'I').replace(/[^A-Z0-9ÇĞÖŞÜ]/g, ''); };
+        Object.keys(AD).forEach(function(k) {
+            let kart = [arac[k], ts['tse-' + k]].map(function(v) { return String(v == null ? '' : v).trim(); }).find(function(v) { return v && !/^[-–—]+$/.test(v); });
+            let yeni = teknik[k];
+            if(!kart || !yeni) return;
+            let ayni = k === 'ticariAd' ? sade(kart) === sade(yeni) : parseFloat(String(kart).replace(',', '.')) === parseFloat(String(yeni).replace(',', '.'));
+            if(!ayni && !(k === 'ticariAd' && sade(yeni) && sade(kart).indexOf(sade(yeni)) > -1)) uyarilar.push(AD[k] + ' belgede "' + yeni + '" okundu, kartta "' + kart + '" — kart değiştirilmedi.');
+            delete teknik[k];
+        });
+        return teknik;
+    };
+    // Tümünü Yeniden Oku: okunan A.TR / navlun değerleri kartla karşılaştırılır
+    window.bkYenidenOkuKoru = function(arac, yeni, uyarilar) {
+        let dolu = function(v) { let t = String(v == null ? '' : v).trim(); return t && !/^[-–—]+$/.test(t) ? t : ''; };
+        let rakam = function(v) { return String(v || '').replace(/\D/g, ''); };
+        let kNo = dolu(arac.atrNo), kTar = dolu(arac.atrTarih), noOkundu = !!yeni.atrNo;
+        // Aynı rakamlı A.TR no (yalnız ön harf farkı) kartı değiştirmez
+        let ayniNo = !!(kNo && noOkundu && rakam(kNo) && rakam(kNo) === rakam(yeni.atrNo));
+        if(ayniNo) delete yeni.atrNo;
+        // A.TR tarihi yalnız başka bir belge no ile birlikte kayıtlıyı günceller
+        if(yeni.atrTarih && kTar && (!noOkundu || ayniNo || !kNo)) {
+            if(noOkundu && yeni.atrTarih !== kTar) uyarilar.push('A.TR tarihi belgede "' + yeni.atrTarih + '" okundu, kartta "' + kTar + '" — kart değiştirilmedi.');
+            delete yeni.atrTarih;
+        }
+        // Faturanın genel toplamı okunamadıysa navlun tutarı ordino ve KDV'yi içermez: kartın dolu tutarı kalır
+        let fSade = function(v) { return String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); };
+        if(yeni.navlunTutar && !yeni.navlunToplam && dolu(arac.navlunTutar) && (!yeni.navlunFaturaNo || fSade(yeni.navlunFaturaNo) === fSade(arac.navlunFaturaNo))) delete yeni.navlunTutar;
+        return yeni;
     };
     window.evrakMetniSiniflandir = async function(ad, metin, arac) {
         metin = String(metin || '').replace(/\\([#.\-\[\]()*&_])/g, '$1');
@@ -17284,6 +17317,8 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
             let tp = al(/[OÖ]DENECEK\s*TUTAR(?!\s*\(TL\))[^\d\n]{0,15}(\d[\d.,]*)/) || al(/GENEL\s*TOPLAM[^\d\n]{0,15}(\d[\d.,]*)/) || al(/(?:TOPLAM\s+TUTAR|FATURA\s+TOPLAMI|TOTAL\s+AMOUNT|AMOUNT\s+DUE|GESAMTBETRAG|ZAHLBETRAG|ENDBETRAG)[^\d\n]{0,15}(\d[\d.,]*)/);
             let sayiN = function(v) { let n = parseFloat(window.bkTutarNormalize(v)); return n > 0 ? n : 0; };
             let toplamN = sayiN(tp), sigortaN = sayiN(sb), navlunN = sayiN(nb);
+            if(!toplamN) toplamN = sayiN(al(/NAVLUN\s*B[I]LG[I]\s*:?\s*\/?\s*(\d[\d.,]*)\s*EUR\s*X/));
+            if(!sigortaN) sigortaN = sayiN(al(/S[I]GORT\s*A?\s*B?EDEL[I]\s*(\d[\d.,]*)\s*(?:€|EUR)/));
             // Sigorta ayrı kalem ise taşıma = toplam - sigorta (TEK TRANS: 2.600 - 100 = 2.500);
             // "50 EURO SİGORTA BEDELİ DAHİLDİR" yazıyorsa navlun kalemi olduğu gibi, sigorta yanında gösterilir
             if(!sigortaN && sayiN(sbDahil)) { sigortaN = sayiN(sbDahil); if(!navlunN) navlunN = toplamN; }
@@ -17325,9 +17360,10 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
             alanlar.faturaNo = window.bkFaturaNoBul(U);
             alanlar.faturaTarih = trTarih(al(/(?:INVOICE\s+DATE|RECHNUNGSDATUM|FATURA\s+TAR[I]H[I])\s*[:\s]*(\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4})/))
                 || trTarih(window.bkEtiketSutunu(U, /^(?:INVOICE\s+DATE|RECHNUNGSDATUM|FATURA\s+TAR[I]H[I])\s*:?$/))
-                || trTarih(al(/(?:DATE|DATUM|TAR[I]H)\s*[:\s]*(\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4})/));
+                || trTarih(al(/(?:^|[^A-ZÄÖÜ])DEN\s+(\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4})/))
+                || trTarih(al(/(?:^|[^A-ZÄÖÜÇŞĞ])(?:DATE|DATUM|TAR[I]H)\s*[:\s]*(\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4})/));
             if(!alanlar.faturaTarih) {
-                let etiketli = U.match(/(?:INVOICE DATE|RECHNUNGSDATUM|FATURA TAR[I]H[I]|DATE|DATUM|TAR[I]H)\s*[:\s]*([^\n]{0,40})/);
+                let etiketli = U.match(/(?:^|[^A-ZÄÖÜÇŞĞ])(?:INVOICE DATE|RECHNUNGSDATUM|FATURA TAR[I]H[I]|DATE|DATUM|TAR[I]H)\s*[:\s]*([^\n]{0,40})/);
                 alanlar.faturaTarih = (etiketli && ayTarih(etiketli[1])) || ayTarih(U);
             }
             if(!alanlar.faturaTarih) {
@@ -17677,7 +17713,11 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
             delete alanlar.faturaNo; delete alanlar.faturaTarih;
         }
         if(faturaKaynak) {
-            if(tumunuOku && (kesinFatura || faturaBulunan)) window.aracVerisiBirlestir(arac, faturaKaynak, [], false);
+            if(arac.faturaManuel) ['faturaNo', 'faturaTarih'].forEach(function(k) {
+                if(!faturaKaynak[k] || bosDeger(arac[k]) || fSade(arac[k]) === fSade(faturaKaynak[k])) return;
+                rapor.uyarilar.push((k === 'faturaNo' ? 'Fatura no' : 'Fatura tarihi') + ' belgede "' + faturaKaynak[k] + '" okundu, elle girilen "' + arac[k] + '" — kart değiştirilmedi.');
+            });
+            if(tumunuOku && !arac.faturaManuel && (kesinFatura || faturaBulunan)) window.aracVerisiBirlestir(arac, faturaKaynak, [], false);
             else window.aracVerisiBirlestir(arac, faturaKaynak, [], false, null, true);
         }
         if(k44Navlun) {
@@ -17738,6 +17778,7 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
             let yDogru = window.dogrulaYakitVeGtip(cocTeknik.yakitTuru || arac.yakitTuru || tsx['tse-yakitTuru'], gtipKayit);
             if(yDogru) cocTeknik.yakitTuru = yDogru;
         }
+        window.bkTeknikKoru(arac, cocTeknik, rapor.uyarilar);
         if(Object.keys(cocTeknik).length) {
             window.aracVerisiBirlestir(arac, cocTeknik, [], false);
             let hedef = String(arac.sasi || '').toLocaleUpperCase('tr');
@@ -17753,12 +17794,13 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         if(alanlar.gonderici && window.bkGondericiFarkli && window.bkGondericiFarkli(arac.gonderici, alanlar.gonderici)) {
             rapor.uyarilar.push('Gönderici belgede "' + alanlar.gonderici + '" okundu, kartta "' + arac.gonderici + '" — kart değiştirilmedi.');
             delete alanlar.gonderici;
-        }
+        } else if(/^\s*\d{2}[A-Z]{2}\d{7,12}\s*[-–—]\s*\S/.test(String(arac.gonderici || ''))) delete alanlar.gonderici;
         if(alanlar.gonderici) alanlar.gonderici = window.bkGondericiBirlestir(arac.gonderici, arac.gondericiKodu, alanlar.gonderici);
         // Normal taramada da: asıl navlun faturası ve etiketli kaynaktan plaka kayıttakinin önüne geçer
         if(!tumunuOku) {
             let kesin = {};
             if(navlunFatura && !arac.navlunManuel) ['navlunFaturaNo', 'navlunFaturaTarih', 'navlunTutar', 'sigortaTutar', 'navlunToplam', 'navlunKalem', 'ordinoBedeli', 'navlunKdv', 'navlunAraToplam'].forEach(function(k) { if(navlunFatura[k]) kesin[k] = navlunFatura[k]; });
+            window.bkYenidenOkuKoru(arac, kesin, rapor.uyarilar);
             if(adayEn.tirPlaka && adayEn.tirPlaka.o <= 5 && alanlar.tirPlaka) kesin.tirPlaka = alanlar.tirPlaka;
             if(Object.keys(kesin).length) window.aracVerisiBirlestir(arac, kesin, [], false);
         }
@@ -17769,8 +17811,7 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
                 if(arac.navlunManuel && /^(navlunTutar|sigortaTutar|navlunToplam|navlunKalem|ordinoBedeli|navlunKdv|navlunAraToplam)$/.test(k)) return;
                 if(alanlar[k]) yeni[k] = alanlar[k];
             });
-            // A.TR tarihi yalnız belge no ile birlikte kayıtlıyı günceller; no okunamadıysa karttaki tarih kalır
-            if(yeni.atrTarih && !yeni.atrNo && !bosDeger(arac.atrTarih)) delete yeni.atrTarih;
+            window.bkYenidenOkuKoru(arac, yeni, rapor.uyarilar);
             if(Object.keys(yeni).length) window.aracVerisiBirlestir(arac, yeni, [], false);
         }
         let ekEvrakAlanlari = {};
@@ -32205,7 +32246,7 @@ window._gunlukOtoYedek = function() {
 })();
 
 </script>
-<script src="tse-baglanti.js?v=177"></script>
+<script src="tse-baglanti.js?v=178"></script>
 <script src="denetim-motoru.js?v=2026-12-23-d8"></script>
 <script src="evrak-cikarici.js?v=2026-12-23-c5"></script>
 </body>
