@@ -8943,7 +8943,7 @@ window.isoToTr = function(iso) {
 
 // ═══════════════════════════════════════════════════════════════
 // GELECEK ARAÇ — TEK TIKLA 4'LÜ PAKET (APM + TSE Tutanağı + ULM + Egzoz)
-// Gelen Araçlar'daki motoru (window.TSE.tse3LuPaketUret, tse-baglanti.js?v=175) AYNEN
+// Gelen Araçlar'daki motoru (window.TSE.tse3LuPaketUret, tse-baglanti.js?v=176) AYNEN
 // kullanır; burada yalnızca veri toplanır, Drive klasörü sağlanır ve sonuç
 // bağlantıları Gelecek Araç kaydına yazılır.
 // ═══════════════════════════════════════════════════════════════
@@ -9069,7 +9069,7 @@ window.gelecekDortluPaketUret = async function() {
     if (window.denetimKilitKontrol && !window.denetimKilitKontrol(arac.sasi, "TSE 4'lü paket")) return;
     if (!arac.firma || !arac.marka) { alert('⚠️ Drive klasörü için Firma ve Marka alanları gerekli.'); return; }
     if (!window.TSE || typeof window.TSE.tse3LuPaketUret !== 'function') {
-        alert('⚠️ TSE paket modülü (tse-baglanti.js?v=175) yüklenemedi. Sayfayı yenileyip tekrar deneyin.');
+        alert('⚠️ TSE paket modülü (tse-baglanti.js?v=176) yüklenemedi. Sayfayı yenileyip tekrar deneyin.');
         return;
     }
     if (btn) { btn.disabled = true; btn.style.opacity = '.6'; }
@@ -16648,6 +16648,16 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
     window.aracVerisiBirlestir = function(arac, alanlar, transferler, sadeceBos, ekKayit, otomatik) {
         if(!arac) return false;
         alanlar = alanlar || {};
+        [alanlar, ekKayit].forEach(function(kaynak, i) {
+            let gecersiz = window.BK_KILO_ALANLARI.filter(function(k) { return kaynak && k in kaynak && !window.bkKiloGecerli(kaynak[k]); });
+            if(!gecersiz.length) return;
+            let temiz = Object.assign({}, kaynak);
+            gecersiz.forEach(function(k) {
+                if(typeof window.showToast === 'function') window.showToast('⚠️ Kilo yazılmadı: "' + kaynak[k] + '" ağırlık olamaz (en çok 50.000 kg, 6 hane)', 'warning');
+                delete temiz[k];
+            });
+            if(i === 0) alanlar = temiz; else ekKayit = temiz;
+        });
         transferler = (transferler || []).filter(Boolean);
         let hedefSasi = String(arac.sasi || '').toLocaleUpperCase('tr');
         let degisti = false;
@@ -16712,6 +16722,13 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         return degisti;
     };
 
+    // Kilo alanları: 50.000 kg üzeri ya da 6 haneden uzun sayı yazılmaz. Kayıttaki "brut" anahtarı IMEI'dir, kilo değildir.
+    window.BK_KILO_ALANLARI = ['net', 'netAgirlik', 'brutAgirlik', 'atrKilo', 'ihracatBrut', 'ihracatNet'];
+    window.bkKiloGecerli = function(v) {
+        let s = String(v == null ? '' : v).trim();
+        if(!s || s === '-') return true;
+        return window.DenetimMotoru && window.DenetimMotoru.kiloGecerli ? window.DenetimMotoru.kiloGecerli(s) : !/\d{6}/.test(s.replace(/[.\s]/g, ''));
+    };
     // Aracın evraklarını işle ve kaydet (manuel giriş paneli). metin: Transfer
     // Bildirim Formu metni, ek: { btkYaziNo, tseBelgeNo, atrNo, imei, ... }
     window.aracEvraklariniTaraVeKaydet = async function(arac, metin, ek) {
@@ -16858,6 +16875,19 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         return /DOLASIM|MOVEMENT|WARENVERKEHR/.test(u) ||
             /A[._-]TR/.test(u) ||
             /(?:^|[^A-Z])A[\s._-]?TR(?=$|[^A-Z])/.test(u);
+    };
+    // Vekaletname / yetki belgesi metninde "ATR", "ihracatçı", "dolaşım belgesi" geçer ama belge A.TR değildir
+    window.bkVekaletnameMi = function(ad, metin) {
+        return /VEKALET/.test(window.bkAtrNorm(ad)) || /VEKALETNAME/.test(window.bkAtrNorm(String(metin || '').slice(0, 1500)));
+    };
+    // Dosya adı A.TR demiyorsa metinde A.TR formunun kendi başlıkları aranır (tek başına "ATR" sözcüğü yetmez)
+    window.bkAtrFormuMu = function(ad, metin) {
+        if(window.bkAtrAdayiMi(ad)) return true;
+        if(window.bkVekaletnameMi(ad, metin)) return false;
+        let u = window.bkAtrNorm(metin);
+        if(!u.trim()) return true;
+        if(/WARENVERKEHRSBESCHEINIGUNG|MOVEMENT\s+CERTIFICATE|SICHTVERMERK\s+DER\s+ZOLLSTELLE|CUSTOMS\s+ENDORSEMENT|DOLASIM\s+BELGESI/.test(u)) return true;
+        return [/AUSFUHRER|EXPORTER/, /EMPFANGER|CONSIGNEE/, /BESTIMMUNGSSTAAT|AUSFUHRSTAAT/, /ROHMASSE|GROSS\s+MASS/, /ZOLLSTELLE|CUSTOMS\s+OFFICE/].filter(function(r) { return r.test(u); }).length >= 2;
     };
     window.bkAtrNoTemizle = function(v) {
         let ham = String(v == null ? '' : v).replace(/\u00a0/g, ' ').trim();
@@ -17063,7 +17093,7 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
                 if(!/PLAKA|PLATE|KENNZEICHEN|REGISTRATION|IDENTITY OF|MEANS OF TRANSPORT|BEF[ÖO]RDERUNGSMITTEL|TRUCK|LKW|KAMYON|\bTIR\b|ÇEKICI|DORSE|VEHICLE/.test(satirlar[i])) continue;
                 // Etiket satırı + değerlerin yazıldığı sonraki iki satır; en çok iki plaka (çekici / dorse)
                 let blok = satirlar.slice(i, i + 3).join(' ').replace(/\b(?:19|20)\d{2}\b/g, ' ');
-                let bulunan = [], m, r = new RegExp('(?:^|[^A-Z0-9])(' + P + ')(?![A-Z0-9])', 'g');
+                let bulunan = [], m, r = new RegExp('(?:^|[^A-Z0-9])(' + P + ')(?![A-Z0-9]|\\s?\\.\\s?\\d)', 'g');
                 while((m = r.exec(blok)) && bulunan.length < 2) {
                     let p = duzelt(m[1]);
                     // Geçerli plaka: TR (34 ABC 123), Bulgar (CA 1234 AB) ya da en az 3 rakamlı yabancı plaka
@@ -17076,7 +17106,7 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
             let m = U.match(cift);
             if(m && window.plakaTemizle(m[1].split(/\s*\/\s*/).map(duzelt).join(' / '))) return window.plakaTemizle(m[1].split(/\s*\/\s*/).map(duzelt).join(' / '));
             // Etiketsiz taramalarda (ordino / T1 / CMR) metinde en az iki kez geçen TR plakası
-            let say = {}, en = '', tm, tre = /(?:^|[^A-Z0-9])((?:0[1-9]|[1-7]\d|8[01])\s?[A-Z]{1,3}\s?\d{2,5})(?![A-Z0-9])/g;
+            let say = {}, en = '', tm, tre = /(?:^|[^A-Z0-9])((?:0[1-9]|[1-7]\d|8[01])\s?[A-Z]{1,3}\s?\d{2,5})(?![A-Z0-9]|\s?\.\s?\d)/g;
             while((tm = tre.exec(U))) { let p = duzelt(tm[1]); say[p] = (say[p] || 0) + 1; if(!en || say[p] > say[en]) en = p; }
             plakaEtiketsiz = !!(en && say[en] >= 2);
             return plakaEtiketsiz ? en : '';
@@ -17433,6 +17463,10 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         let isle = async function(f) {
             let c = await window.evrakMetniSiniflandir(f.ad, f.metin, arac);
             let atrDosya = !!(f.atrAdayi || (f.atrVeri && f.atrVeri.atrAdayi) || (c && c.tur === 'atr') || (window.bkAtrAdayiMi && window.bkAtrAdayiMi(f.ad)));
+            if(atrDosya && window.bkAtrFormuMu && !window.bkAtrFormuMu(f.ad, f.metin)) {
+                atrDosya = false;
+                if(c && c.tur === 'atr') { c.tur = ''; delete c.alanlar.atrNo; delete c.alanlar.atrTarih; }
+            }
             let atrVeri = f.atrVeri || null;
             if(atrDosya) {
                 if(c && !c.tur) c.tur = 'atr';
@@ -17597,6 +17631,16 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
             if(!dorse) sirali.some(function(a) { let ps = pBol(a.v); if(ps.length === 1 && pNorm(ps[0]) !== pNorm(cekici)) { dorse = ps[0]; return true; } return false; });
             if(dorse) alanlar.tirPlaka = cekici + ' / ' + dorse;
         }
+        // Kartta plaka varken: okunan her plaka karttakilerden biriyle aynı ya da tek harf/rakam farklıysa
+        // ("34 RG 3979" ~ "34 RGJ 979") bu OCR farkıdır ya da eksik okumadır; karttaki değer korunur
+        if(alanlar.tirPlaka) {
+            let kartP = pBol(arac.tirPlaka).map(pNorm), okunanP = pBol(alanlar.tirPlaka).map(pNorm);
+            let yakin = function(a, b) { return a.length === b.length && a.split('').filter(function(h, i) { return h !== b[i]; }).length <= 1; };
+            if(kartP.length && okunanP.length && okunanP.length <= kartP.length && okunanP.every(function(p) { return kartP.some(function(k) { return yakin(p, k); }); })) {
+                if(okunanP.some(function(p) { return kartP.indexOf(p) === -1; })) rapor.uyarilar.push('Plaka belgede "' + alanlar.tirPlaka + '" okundu, kartta "' + arac.tirPlaka + '" — kart değiştirilmedi.');
+                delete alanlar.tirPlaka; delete adayEn.tirPlaka;
+            }
+        }
         ['gonderici', 'teslim', 'cikisUlke'].forEach(function(k) { if(!alanlar[k] && adayEn[k]) alanlar[k] = adayEn[k].v; });
         // Tarihler yalnızca tam ve makul yıllıysa kullanılır ("10-05-261" gibi OCR kırpıntıları alınmaz)
         let gecerliTarih = function(t) { t = String(t || ''); let y = parseInt(t.slice(-4), 10); return /^\d{2}\.\d{2}\.\d{4}$/.test(t) && y >= 2015 && y <= 2035 ? t : ''; };
@@ -17711,12 +17755,14 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
                 if(arac.navlunManuel && /^(navlunTutar|sigortaTutar|navlunToplam|navlunKalem|ordinoBedeli|navlunKdv|navlunAraToplam)$/.test(k)) return;
                 if(alanlar[k]) yeni[k] = alanlar[k];
             });
+            // A.TR tarihi yalnız belge no ile birlikte kayıtlıyı günceller; no okunamadıysa karttaki tarih kalır
+            if(yeni.atrTarih && !yeni.atrNo && !bosDeger(arac.atrTarih)) delete yeni.atrTarih;
             if(Object.keys(yeni).length) window.aracVerisiBirlestir(arac, yeni, [], false);
         }
         let ekEvrakAlanlari = {};
         try {
             if(window.EvrakCikarici && evrakCikarimlari.some(function(x) { return x && x.length; }))
-                ekEvrakAlanlari.evrakAlanlari = window.EvrakCikarici.birlestir(arac.evrakAlanlari, evrakCikarimlari, window.formatTRDate ? window.formatTRDate(new Date()) : new Date().toLocaleDateString('tr-TR'), { sifirla: tumunuOku });
+                ekEvrakAlanlari.evrakAlanlari = window.EvrakCikarici.birlestir(arac.evrakAlanlari, evrakCikarimlari, window.formatTRDate ? window.formatTRDate(new Date()) : new Date().toLocaleDateString('tr-TR'), { sifirla: tumunuOku, uyarilar: rapor.uyarilar });
         } catch(e) {}
         // Ana tablo rozetlerini (evrakler.*) gerçek okunan evraklarla senkronize et (sıfır tahmin; T_ID yalnız gerçek transferle!)
         let rozetGuncelle = {};
@@ -17939,7 +17985,7 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         let hata = btn.nextElementSibling;
         let v = window.DenetimMotoru.elleDegerAyristir(inp.value, inp.dataset.tip);
         if(v === null) {
-            if(hata) hata.textContent = { kg: 'Kilogram olarak sayı girin (ör. 2450)', adet: 'Adet olarak sayı girin', sasi: 'Şasi 17 karakter olmalı' }[inp.dataset.tip] || 'Değer girin';
+            if(hata) hata.textContent = { kg: 'Kilogram olarak sayı girin (ör. 2450; en çok 50.000)', adet: 'Adet olarak sayı girin', sasi: 'Şasi 17 karakter olmalı' }[inp.dataset.tip] || 'Değer girin';
             return;
         }
         let ea = window.EvrakCikarici.elleYaz(a.d.evrakAlanlari || {}, inp.dataset.belge, inp.dataset.alan, v, { ham: inp.value, zaman: window.bkDenetimZaman(), kim: window.bkDenetimKim() });
@@ -22952,6 +22998,7 @@ const _r = localStorage.getItem('gumruk_role'); if(_r && _r !== 'admin') { alert
     };
 
     if(!r.firma || !r.tarih){alert('Zorunlu alanları doldurun!'); return;}
+    if(window.bkKiloGecerli && !window.bkKiloGecerli(r.net)){alert('Net ağırlık "' + r.net + '" geçersiz: en çok 50.000 kg ve 6 hane olabilir. IMEI numarasını IMEİ alanına yazın.'); return;}
     // Elle seçilen yakıt/tahrik tipi, APM ve beyanname kartındaki TSE yakıt terimine de yansır.
     if(r.yakitTahrikManuel && window.YAKIT_TAHRIK[r.yakitTahrikManuel]) r.yakitTuru = window.YAKIT_TAHRIK[r.yakitTahrikManuel].tse;
 
@@ -32144,8 +32191,8 @@ window._gunlukOtoYedek = function() {
 })();
 
 </script>
-<script src="tse-baglanti.js?v=175"></script>
-<script src="denetim-motoru.js?v=2026-12-23-d7"></script>
-<script src="evrak-cikarici.js?v=2026-12-23-c4"></script>
+<script src="tse-baglanti.js?v=176"></script>
+<script src="denetim-motoru.js?v=2026-12-23-d8"></script>
+<script src="evrak-cikarici.js?v=2026-12-23-c5"></script>
 </body>
 </html>

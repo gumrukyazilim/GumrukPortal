@@ -21,7 +21,7 @@
 })(typeof window !== 'undefined' ? window : this, function (DM) {
   'use strict';
 
-  var SURUM = '2026-12-23-c4';
+  var SURUM = '2026-12-23-c5';
   var GUVEN_PUAN = { yuksek: 3, orta: 2, dusuk: 1 };
 
   function U(s) { return String(s == null ? '' : s).toLocaleUpperCase('tr').replace(/İ/g, 'I'); }
@@ -112,13 +112,15 @@
   // Etiketten sonraki pencerede makul brüt ağırlık: 300-80000 kg; "kg" birimi ya da tek başına satır şartı
   function brutBul(metin, etiketRe, pencere) {
     var t = kodTemizle(metin), M = U(t);
-    var re = new RegExp(etiketRe.source, 'g'), m;
+    var re = new RegExp(etiketRe.source, 'g'), m, asim = null;
     while ((m = re.exec(M))) {
       var bas = m.index + m[0].length, parca = t.slice(bas, bas + (pencere || 260));
       var sm, r2 = new RegExp(SAYI_RE.source, 'g');
       while ((sm = r2.exec(parca))) {
         var n = DM.kgAyristir(sm[0]);
-        if (n === null || n < 300 || n > 80000) continue;
+        // Sınırı aşan "… KG" değeri aranmaya devam edilir; başka ağırlık yoksa birlestir() yazmadan uyarı üretsin diye döner
+        if (n !== null && n > 0 && !DM.kiloGecerli(sm[0])) { if (!asim && /^\s*KG\b/i.test(parca.slice(sm.index + sm[0].length))) asim = alan(n, sm[0] + ' KG', 'dusuk'); continue; }
+        if (n === null || n < 300) continue;
         var sonra = parca.slice(sm.index + sm[0].length, sm.index + sm[0].length + 6);
         var satirBas = parca.lastIndexOf('\n', sm.index) + 1, satirSon = parca.indexOf('\n', sm.index);
         var satir = parca.slice(satirBas, satirSon < 0 ? parca.length : satirSon).trim();
@@ -129,7 +131,7 @@
         return alan(n, kes(t, m.index, 60) + ' … ' + satir, kgVar ? 'yuksek' : 'orta');
       }
     }
-    return null;
+    return asim;
   }
   function kapAdetDesen(metin) {
     var M = DM.tarihSil(U(metin)); // "21.12.26 ADET" → tarih, adet değil
@@ -376,7 +378,7 @@
       if (/E[SŞ]YANIN K[I]LOSU|BR[UÜ]T (?:K[UÜ]TLE|A[GĞ]IRLIK)/.test(k)) {
         // Bozuk el yazısı okuması ("2.4.2.5...KG") ağırlık sayılmaz
         var kg = /\d[.,]\d{1,2}[.,]\d/.test(e[k]) ? null : DM.kgAyristir(e[k]);
-        if (kg !== null && kg >= 300 && kg <= 80000) a.brut = alan(kg, k + ': ' + e[k], 'orta');
+        if (kg !== null && kg >= 300) a.brut = alan(kg, k + ': ' + e[k], 'orta');
       }
     });
     // Sütun karışan ordinoda etiket→sayı tahmini YAPILMAZ ("261€ 7458…" kap sanılmasın); yalnız satır içi brüt
@@ -458,6 +460,8 @@
   // Aynı tür + alan için: daha güvenilir okuma kazanır; eşitse yeni okuma (aynı dosyanın yeniden okunması) kazanır.
   // Elle girilen / kabul edilen değerler (guven 'elle') hiçbir yeniden taramada ezilmez.
   // secenek.sifirla: "Tümünü Yeniden Oku" → elle olmayan eski okumalar atılır.
+  // secenek.uyarilar (dizi) verilirse yazılmayan kilolar oraya eklenir
+  var KILO_ALANLARI = { brut: 1, net: 1, aracBrut: 1, kutle13: 1, kutle132: 1 };
   function birlestir(mevcut, sonuclar, zaman, secenek) {
     var sifirla = !!(secenek && secenek.sifirla);
     var ea = {};
@@ -476,6 +480,10 @@
         ea[b.tur] = ea[b.tur] || {};
         Object.keys(b.alanlar).forEach(function (k) {
           var yeni = b.alanlar[k], eski = ea[b.tur][k];
+          if (KILO_ALANLARI[k] && !DM.kiloGecerli(yeni.deger)) {
+            if (secenek && secenek.uyarilar) secenek.uyarilar.push('Kilo yazılmadı: "' + yeni.deger + '" ' + (k === 'net' ? 'net' : 'brüt') + ' ağırlık olamaz (en çok 50.000 kg, 6 hane)' + (yeni.kaynak && yeni.kaynak.ad ? ' (' + yeni.kaynak.ad + ')' : '') + '.');
+            return;
+          }
           if (eski && eski.guven === 'elle') return;
           if (!eski || (GUVEN_PUAN[yeni.guven] || 0) >= (GUVEN_PUAN[eski.guven] || 0)) ea[b.tur][k] = yeni;
         });

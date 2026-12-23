@@ -30,7 +30,7 @@
 })(typeof window !== 'undefined' ? window : this, function () {
   'use strict';
 
-  var SURUM = '2026-12-23-d7';
+  var SURUM = '2026-12-23-d8';
 
   var VARSAYILAN_AYARLAR = {
     // Kontrol hanesi tutmazsa KİLİT olan şasi ilk haneleri (kullanıcı kararı 2026-11-08: K. Amerika 1-5 + Çin L)
@@ -854,11 +854,17 @@
     BRUT_KILO: [['atr', 'brut', 'A.TR brüt kg', 'kg'], ['cmr', 'brut', 'CMR brüt kg', 'kg'], ['ozet', 'brut', 'Özet beyan / MRN brüt kg', 'kg']],
     CMR_COC_KUTLE: [['coc', 'kutle13', 'CoC 13 kütle kg', 'kg'], ['coc', 'kutle132', 'CoC 13.2 gerçek kütle kg', 'kg'], ['cmr', 'brut', 'CMR brüt kg', 'kg']]
   };
+  // Brüt / net kilo olabilir mi: en çok 50.000 kg ve en çok 6 hane. IMEI, beyanname no, barkod kilo sayılmaz.
+  var KILO_UST_SINIR = 50000;
+  function kiloGecerli(v) {
+    var s = String(v == null ? '' : v).trim(), n = kgAyristir(typeof v === 'number' ? v : s);
+    return n !== null && n > 0 && n <= KILO_UST_SINIR && !/^\D*\d{7,}/.test(s);
+  }
   // Elle girilen metni alan tipine göre doğrula; geçersizse null
   function elleDegerAyristir(metin, tip) {
     var s = String(metin == null ? '' : metin).trim();
     if (!s) return null;
-    if (tip === 'kg') { var k = kgAyristir(s); return k !== null && k > 0 && k < 100000 ? k : null; }
+    if (tip === 'kg') { var k = kgAyristir(s); return kiloGecerli(s) ? k : null; }
     if (tip === 'gtip') { var g = s.replace(/\D/g, ''); return /^87\d{6}/.test(g) ? g.slice(0, 8) : null; }
     if (tip === 'tutar') { var t = paraAyristir(s); return t !== null && t > 0 ? t : null; }
     if (tip === 'adet') { var a = kapAyristir(s); return a !== null && a > 0 && a < 1000 ? a : null; }
@@ -981,6 +987,7 @@
 
   return {
     SURUM: SURUM,
+    kiloGecerli: kiloGecerli,
     VARSAYILAN_AYARLAR: VARSAYILAN_AYARLAR,
     denetle: denetle,
     girdiOlustur: girdiOlustur,
