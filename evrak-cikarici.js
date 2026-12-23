@@ -21,7 +21,7 @@
 })(typeof window !== 'undefined' ? window : this, function (DM) {
   'use strict';
 
-  var SURUM = '2026-11-08-c2';
+  var SURUM = '2026-12-23-c3';
   var GUVEN_PUAN = { yuksek: 3, orta: 2, dusuk: 1 };
 
   function U(s) { return String(s == null ? '' : s).toLocaleUpperCase('tr').replace(/İ/g, 'I'); }
@@ -126,7 +126,7 @@
     return null;
   }
   function kapAdetDesen(metin) {
-    var M = U(metin);
+    var M = DM.tarihSil(U(metin)); // "21.12.26 ADET" → tarih, adet değil
     var m = M.match(/\b(\d{1,3})\s*[X×]\s*(?:NEU\w*\s+|NEW\s+)?(?:PKW|FAHRZEUG|VEHICLE|CAR\b|KFZ|ARA[CÇ]|OTO|ADET|UNIT|STK|ST[UÜ]CK)/);
     if (m) return alan(parseInt(m[1], 10), kes(M, m.index, 40), 'yuksek');
     m = M.match(/\b(\d{1,3})\s*(?:-\s*)?(?:ADET|STK\.?|ST[UÜ]CK|UNITS?\b|PCS\b)/);
@@ -134,7 +134,7 @@
     return null;
   }
   function kapEtiket(metin, etiketRe) {
-    var t = kodTemizle(metin), M = U(t);
+    var t = kodTemizle(metin), M = DM.tarihSil(U(t));
     var m = etiketRe.exec(M);
     if (!m) return null;
     var parca = M.slice(m.index + m[0].length, m.index + m[0].length + 120);
@@ -142,6 +142,20 @@
     if (!s) return null;
     var n = parseInt(s[1], 10);
     return n >= 1 && n <= 999 ? alan(n, kes(M, m.index, 70), 'orta') : null;
+  }
+  // OCR iki etiketi tek satırda birleştirebilir ("TAŞIMA SENET NO AMBARA GİRİŞ TARİHİ"); ayrılmazsa bütün
+  // değerler bir satır kayar ve giriş tarihi KAP ADEDİ'ne düşer.
+  var ORDINO_ETIKET = /TA[SŞ]IMA SENE[DT] NO|AMBARA G[I]R[I][SŞ] TAR[I]H[I]|KAP (?:ADED[I]|SAYISI)|E[SŞ]YANIN K[I]LOSU|E[SŞ]YA C[I]NS[I]|[SŞ]AS[I] NO|PLAKA ÇEK[I]C[I](?: DORSE)?|G[I]R[I][SŞ] KAPISI|F[I]RMA ADI/g;
+  function etiketAyir(satir) {
+    var M = U(satir).replace(/\s+/g, ' ').trim(), p = M.match(ORDINO_ETIKET) || [];
+    return p.length > 1 && !M.replace(ORDINO_ETIKET, '').trim() ? p : [M];
+  }
+  // Ordinoda kap değeri: "1- ADET", "2 ADET", "1". Tarih, taşıma senet no ya da ağırlık kap sayılmaz.
+  function ordinoKap(v) {
+    var s = DM.tarihSil(U(v)).trim();
+    if (!/\d/.test(s)) return DM.kapAyristir(s);
+    var m = s.match(/^[^\dA-ZÇĞÖŞÜ]*(\d{1,3})(?:\s*[-–]?\s*(?:ADET|KAP|KOL[I]|PAKET|PCS|STK|ARA[CÇ])|\s*$)/);
+    return m ? parseInt(m[1], 10) : null;
   }
   // Ordino düzeni: etiket satırları alt alta, sonra ":" ile başlayan değer satırları aynı sırayla
   function etiketDegerEsle(metin) {
@@ -157,7 +171,7 @@
         continue;
       }
       if (degerler !== null) break; // değer bloğu bitti
-      if (/^[A-ZÇĞİÖŞÜ .\/]{4,40}$/.test(s)) blok.push(U(s).trim());
+      if (/^[A-ZÇĞİÖŞÜ .\/]{4,40}$/.test(s)) blok = blok.concat(etiketAyir(s));
       else blok = []; // etiket bloğu yalnız değerlerin hemen öncesindeki kesintisiz satırlar
     }
     if (degerler) blok.slice(0, degerler.length).forEach(function (e, k) { if (!(e in sonuc)) sonuc[e] = degerler[k]; });
@@ -195,16 +209,17 @@
   function ordinoAlanlari(t) {
     var a = {}, e = etiketDegerEsle(t);
     Object.keys(e).forEach(function (k) {
-      if (/KAP ADED|KAP SAYISI/.test(k)) { var n = DM.kapAyristir(e[k]); if (n !== null) a.kap = alan(n, k + ': ' + e[k], 'orta'); }
+      if (/KAP ADED|KAP SAYISI/.test(k)) { var n = ordinoKap(e[k]); if (n !== null) a.kap = alan(n, k + ': ' + e[k], 'orta'); }
       if (/E[SŞ]YANIN K[I]LOSU|BR[UÜ]T (?:K[UÜ]TLE|A[GĞ]IRLIK)/.test(k)) {
-        var kg = DM.kgAyristir(e[k]);
+        // Bozuk el yazısı okuması ("2.4.2.5...KG") ağırlık sayılmaz
+        var kg = /\d[.,]\d{1,2}[.,]\d/.test(e[k]) ? null : DM.kgAyristir(e[k]);
         if (kg !== null && kg >= 300 && kg <= 80000) a.brut = alan(kg, k + ': ' + e[k], 'orta');
       }
     });
     // Sütun karışan ordinoda etiket→sayı tahmini YAPILMAZ ("261€ 7458…" kap sanılmasın); yalnız satır içi brüt
     if (!a.brut) { var b = brutBul(t, /BR[UÜ]T K[UÜ]TLE|BR[UÜ]T A[GĞ]IRLIK/); if (b) a.brut = b; }
     // Çok araçlı ordino: "KAP ADEDİ: 2-ADET", "ŞASİ NO: R239138 /R239142"
-    if (a.kap && a.kap.deger > 1) a.aracSayisi = alan(a.kap.deger, a.kap.ham, a.kap.guven);
+    if (a.kap && a.kap.deger >= 1) a.aracSayisi = alan(a.kap.deger, a.kap.ham, a.kap.guven);
     return a;
   }
   function cocAlanlari(t, sec) {
@@ -282,6 +297,7 @@
       ea[t] = {};
       Object.keys(mevcut[t]).forEach(function (k) {
         var v = mevcut[t][k];
+        if (DM.tarihtenKap(k, v)) return; // eski sürümün tarihten türettiği kap / araç sayısı
         if (!sifirla || (v && v.guven === 'elle')) ea[t][k] = v;
       });
       if (!Object.keys(ea[t]).length) delete ea[t];

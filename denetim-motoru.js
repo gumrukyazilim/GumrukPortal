@@ -28,7 +28,7 @@
 })(typeof window !== 'undefined' ? window : this, function () {
   'use strict';
 
-  var SURUM = '2026-12-03-d5';
+  var SURUM = '2026-12-23-d6';
 
   var VARSAYILAN_AYARLAR = {
     // Kontrol hanesi tutmazsa KİLİT olan şasi ilk haneleri (kullanıcı kararı 2026-11-08: K. Amerika 1-5 + Çin L)
@@ -212,9 +212,12 @@
     return isFinite(n) ? n : null;
   }
   var SAYI_KELIME = { 'BIR': 1, 'BİR': 1, 'ONE': 1, 'EIN': 1, 'EINS': 1, 'EINE': 1, 'IKI': 2, 'İKİ': 2, 'TWO': 2, 'ZWEI': 2 };
+  // GG/AA/YYYY, GG.AA.YYYY, GG-AA-YY, YYYY-AA-GG: tarih kap / adet sayısı değildir ("21/12/2026" → 21 olmaz)
+  var TARIH_DESENI = /(^|[^\d])(?:\d{1,2}\s*[.\/-]\s*\d{1,2}\s*[.\/-]\s*(?:\d{4}|\d{2})|(?:19|20)\d{2}\s*[.\/-]\s*\d{1,2}\s*[.\/-]\s*\d{1,2})(?!\d)/g;
+  function tarihSil(v) { return String(v == null ? '' : v).replace(TARIH_DESENI, function (m, on) { return on + ' '.repeat(m.length - on.length); }); }
   function kapAyristir(v) {
     if (typeof v === 'number') return isFinite(v) ? v : null;
-    var s = String(v == null ? '' : v).toLocaleUpperCase('tr');
+    var s = tarihSil(v).toLocaleUpperCase('tr');
     var m = s.match(/\d+/);
     if (m) return parseInt(m[0], 10);
     var k = Object.keys(SAYI_KELIME).find(function (w) { return new RegExp('(^|[^A-ZİÜĞŞÇÖ])' + w + '($|[^A-ZİÜĞŞÇÖ])').test(s); });
@@ -568,9 +571,21 @@
   }
 
   // Portal kaydı (arac + arac.evrakAlanlari) → denetle() girdisi. Özet beyan yoksa MRN belgesi (EX/T1/T2) kullanılır.
+  function tarihtenKap(k, v) {
+    if ((k !== 'kap' && k !== 'aracSayisi') || !v || typeof v !== 'object' || v.guven === 'elle') return false;
+    var ham = String(v.ham || '');
+    return tarihSil(ham) !== ham && kapAyristir(ham.replace(/^[^:]*:/, '')) === null;
+  }
   function girdiOlustur(arac, evrakAlanlari, mensei) {
     arac = arac || {};
-    var ea = evrakAlanlari || arac.evrakAlanlari || {};
+    // Eski sürümün tarihten türettiği kap / araç sayısı (ham: "KAP ADEDI: 21/12/2026") denetime alınmaz
+    var ham0 = evrakAlanlari || arac.evrakAlanlari || {}, ea = {};
+    Object.keys(ham0).forEach(function (t) {
+      var b = ham0[t];
+      if (!b || typeof b !== 'object') { ea[t] = b; return; }
+      ea[t] = {};
+      Object.keys(b).forEach(function (k) { if (!tarihtenKap(k, b[k])) ea[t][k] = b[k]; });
+    });
     // Alan bazında: Özet beyanda (okunan ya da elle) olan alan önce, yoksa MRN belgesindeki
     var ozet = {};
     [ea.mrn || {}, ea.ozet || {}].forEach(function (b) { Object.keys(b).forEach(function (k) { if (!bos(deger(b[k]))) ozet[k] = b[k]; }); });
@@ -826,6 +841,8 @@
     kontrolHanesiHesapla: kontrolHanesiHesapla,
     kgAyristir: kgAyristir,
     kapAyristir: kapAyristir,
+    tarihSil: tarihSil,
+    tarihtenKap: tarihtenKap,
     ulkeNormalize: ulkeNormalize,
     ulkeAdresten: ulkeAdresten,
     wmiUlke: wmiUlke,

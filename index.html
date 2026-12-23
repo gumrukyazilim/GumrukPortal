@@ -8943,7 +8943,7 @@ window.isoToTr = function(iso) {
 
 // ═══════════════════════════════════════════════════════════════
 // GELECEK ARAÇ — TEK TIKLA 4'LÜ PAKET (APM + TSE Tutanağı + ULM + Egzoz)
-// Gelen Araçlar'daki motoru (window.TSE.tse3LuPaketUret, tse-baglanti.js?v=172) AYNEN
+// Gelen Araçlar'daki motoru (window.TSE.tse3LuPaketUret, tse-baglanti.js?v=173) AYNEN
 // kullanır; burada yalnızca veri toplanır, Drive klasörü sağlanır ve sonuç
 // bağlantıları Gelecek Araç kaydına yazılır.
 // ═══════════════════════════════════════════════════════════════
@@ -9069,7 +9069,7 @@ window.gelecekDortluPaketUret = async function() {
     if (window.denetimKilitKontrol && !window.denetimKilitKontrol(arac.sasi, "TSE 4'lü paket")) return;
     if (!arac.firma || !arac.marka) { alert('⚠️ Drive klasörü için Firma ve Marka alanları gerekli.'); return; }
     if (!window.TSE || typeof window.TSE.tse3LuPaketUret !== 'function') {
-        alert('⚠️ TSE paket modülü (tse-baglanti.js?v=172) yüklenemedi. Sayfayı yenileyip tekrar deneyin.');
+        alert('⚠️ TSE paket modülü (tse-baglanti.js?v=173) yüklenemedi. Sayfayı yenileyip tekrar deneyin.');
         return;
     }
     if (btn) { btn.disabled = true; btn.style.opacity = '.6'; }
@@ -16661,6 +16661,9 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
             Object.keys(alanlar).forEach(function(k) {
                 let v = alanlar[k] == null ? '' : String(alanlar[k]).trim();
                 if(!v) return;
+                // Etiket sözcüğü / tarih fatura no olarak, araç fatura no'su da navlun fatura no'su olarak yazılamaz
+                if((k === 'faturaNo' || k === 'navlunFaturaNo') && window.bkFaturaNoGecerli && !window.bkFaturaNoGecerli(v)) return;
+                if(k === 'navlunFaturaNo' && [alanlar.faturaNo, kayit.faturaNo].some(function(x) { return x && String(x).trim().toUpperCase() === v.toUpperCase(); })) return;
                 let mevcut = kayit[k] == null ? '' : String(kayit[k]).trim();
                 if(mevcut === '-' || mevcut === '—' || mevcut === '–') mevcut = '';
                 if(sadeceBos && mevcut) return;
@@ -16981,6 +16984,49 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
     };
 
     // ─── EVRAK SINIFLANDIRICI (OCR metninden alan çıkarma) ──────────────
+    // ─── FATURA NO DOĞRULAMA (araç ve navlun faturası ortak) ─────────────
+    // Fatura numarası en az bir rakam içerir ve tarih değildir. "RECHNUNGSDATUM", "DATUM", "INVOICE DATE",
+    // "DATE" gibi etiket sözcükleri numara olamaz; geçersizse '' döner, yerine başka alan KONMAZ.
+    window.bkFaturaNoGecerli = function(v) {
+        let s = String(v == null ? '' : v).trim().replace(/^[\s:#.\-\/]+|[\s:;,.\-\/]+$/g, '');
+        if(!s || !/\d/.test(s)) return '';
+        if(/^\d{1,2}[.\/-]\d{1,2}[.\/-](?:\d{4}|\d{2})$/.test(s) || /^(?:19|20)\d{2}[.\/-]\d{1,2}[.\/-]\d{1,2}$/.test(s)) return '';
+        if(/DATUM|DATE|TAR[Iİ]H|RECHNUNG|INVOICE|FATURA/i.test(s)) return '';
+        return s;
+    };
+    // Etiket sütunu ile değer sütunu ayrı okunan faturada ("Rechnungsnr. / Rechnungsdatum / … / 2026-11-033 / 09.12.2026")
+    // etiketin sırasındaki değeri verir. etiketRe satırın tamamıyla eşleşen etikettir (büyük harf metin).
+    window.bkEtiketSutunu = function(U, etiketRe) {
+        let st = String(U || '').split(/\r?\n/).map(function(x) { return x.trim(); }).filter(Boolean);
+        let etiketMi = function(x) { return !/\d/.test(x) && x.length <= 40 && /(?:NR|NO|NUMMER|NUMBER|NUMARASI|DATUM|DATE|TAR[I]H[I]?)\s*\.?\s*:?$/.test(x); };
+        for(let i = 0; i < st.length; i++) {
+            if(!etiketRe.test(st[i]) || !etiketMi(st[i])) continue;
+            let bas = i, son = i;
+            while(bas > 0 && etiketMi(st[bas - 1])) bas--;
+            while(son + 1 < st.length && etiketMi(st[son + 1])) son++;
+            let deger = st[son + 1 + (i - bas)];
+            // Değerler arasına yeni bir etiket girmişse sıra bozulmuştur: tahmin edilmez
+            if(!deger || st.slice(son + 1, son + 2 + (i - bas)).some(etiketMi)) continue;
+            return deger.replace(/^:\s*/, '');
+        }
+        return '';
+    };
+    window.bkFaturaNoBul = function(U, yalnizTurkce) {
+        let et = yalnizTurkce ? 'FATURA' : '(?:INVOICE|RECHNUNGS?|FATURA|FACTURE|FATTURA)';
+        let re = new RegExp(et + '[ \\t\\-]*(?:NO|NR|NUMBER|NUMMER|N°|#)\\.?[ \\t]*[:#]?[ \\t]*([A-Z0-9][A-Z0-9\\-\\/]*)', 'g'), m;
+        while((m = re.exec(String(U || '')))) { let g = window.bkFaturaNoGecerli(m[1]); if(g) return g; }
+        let sutun = window.bkEtiketSutunu(U, new RegExp('^' + et + '[ \\t\\-]*(?:NO|NR|NUMBER|NUMMER|N°|#)\\.?\\s*:?$'));
+        let sm = sutun.match(/^[#\s]*([A-Z0-9][A-Z0-9\-\/]*)$/);
+        return sm ? window.bkFaturaNoGecerli(sm[1]) : '';
+    };
+    // "<ŞASİ>_Navlun_Faturasi_<FATURA_NO>_<GG.AA.YYYY>.pdf" → { no, tarih }
+    window.bkNavlunDosyaAdi = function(ad) {
+        let A = String(ad || '').toLocaleUpperCase('tr').replace(/İ/g, 'I').replace(/\.PDF$/, '');
+        let m = A.match(/NAVLUN[_\s\-]*FATURA(?:SI)?[_\s]+([A-Z0-9][A-Z0-9\-]*)(?:[_\s]+(\d{1,2})[.\-](\d{1,2})[.\-](\d{4}))?(?=$|[_\s(])/);
+        let no = m ? window.bkFaturaNoGecerli(m[1]) : '';
+        return { no: no, tarih: no && m[2] ? m[2].padStart(2, '0') + '.' + m[3].padStart(2, '0') + '.' + m[4] : '' };
+    };
+
     window.evrakMetniSiniflandir = async function(ad, metin, arac) {
         metin = String(metin || '').replace(/\\([#.\-\[\]()*&_])/g, '$1');
         // Latin kelimeler (INVOICE, TRANSIT...) bozulmasın: tr büyük harf + I→I
@@ -17124,7 +17170,13 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
             else if(/FATURA|INVOICE|RECHNUNG/.test(A)) tur = 'fatura';
         }
 
-        let alanlar = {}, transfer = null;
+        let alanlar = {}, transfer = null, uyarilar = [];
+        // Ordino / CMR / T1-T2: birden çok aracın kalemini taşıyabilir. Mal kalemindeki "Rechnungsnummer" ve
+        // "Rechnungssumme" başka bir aracın satış faturasıdır; navlun faturası bilgisi olarak ASLA okunmaz.
+        let tasimaEvraki = /TA[ŞS]IMA\s+SENE[DT]\s+NO|AMBARA\s+G[I]R[I][ŞS]|VERSANDBEGLEITDOKUMENT|TRANSIT\s+ACCOMPANYING|TRANS[I]T\s+REFAKAT|INTERNATIONAL\s+CONSIGNMENT\s+NOTE|HAMULE\s+SENED|INTERNATIONALER\s+FRACHTBRIEF|LETTRE\s+DE\s+VOITURE/.test(U);
+        let navlunAd = window.bkNavlunDosyaAdi(ad);
+        if(navlunAd.no && !tasimaEvraki && (!tur || tur === 'fatura')) tur = 'navlun';
+        let navlunOkunmadi = false;
         if(tur === 'transfer') {
             transfer = /TRANSFER\s+B[I]LD[I]R[I]M\s+FORMU/.test(U) ? await window.transferFormuAyristir(metin) : null;
             if(transfer && !window.bkTransferIdGecerli(transfer.belgeId)) transfer = null;
@@ -17143,25 +17195,35 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
             alanlar.tirPlaka = plakaBul();
         } else if(tur === 'navlun') {
             alanlar.tirPlaka = plakaBul();
-            alanlar.navlunFaturaNo = al(/(?:INVOICE|RECHNUNGS?|FATURA|FACTURE|FATTURA)[\s\-]*(?:NO|NR|NUMBER|NUMMER|N°|#)\.?\s*[:#]?\s*([A-Z0-9][A-Z0-9\-\/]{0,})/);
+            // Taşıma evrakıyla birleşik dosyada yalnız "NAVLUN BEDELİ" kalemi + Türkçe "FATURA NO" varsa navlun faturası okunur
+            let navlunKalemiVar = /(?:NAVLUN|NAKL[I]YE)\s*(?:BEDEL[I]|[UÜ]CRET[I])/.test(U);
+            let icerikNo = tasimaEvraki ? (navlunKalemiVar ? window.bkFaturaNoBul(U, true) : '') : window.bkFaturaNoBul(U);
+            let icerikTarih = icerikNo ? (trTarih(al(/(?:INVOICE\s*DATE|RECHNUNGSDATUM|FATURA\s*TAR[I]H[I])\s*[:\s]*(\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4})/))
+                || trTarih(al(/(?:DATE|DATUM|TAR[I]H)\s*[:\s]*(\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4})/)) || ayTarih(U)) : '';
+            // Dosya adı ve içerik birbirinden bağımsız okunur: içerik esas, boşsa dosya adı; farklıysa uyarı
+            if(navlunAd.no && icerikNo && navlunAd.no !== icerikNo) uyarilar.push('Navlun fatura no dosya adında ' + navlunAd.no + ', belgede ' + icerikNo + ' (' + ad + ') — kontrol edin.');
+            if(navlunAd.tarih && icerikTarih && navlunAd.tarih !== icerikTarih) uyarilar.push('Navlun fatura tarihi dosya adında ' + navlunAd.tarih + ', belgede ' + icerikTarih + ' (' + ad + ') — kontrol edin.');
+            alanlar.navlunFaturaNo = icerikNo || navlunAd.no;
+            navlunOkunmadi = tasimaEvraki && !alanlar.navlunFaturaNo;
             if(alanlar.navlunFaturaNo) {
-                alanlar.navlunFaturaTarih = trTarih(al(/(?:INVOICE DATE|RECHNUNGSDATUM|FATURA TAR[II]H[II]|DATE|DATUM|TAR[II]H)\s*[:\s]*(\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4})/)) || ayTarih(U);
+                alanlar.navlunFaturaTarih = icerikTarih || navlunAd.tarih;
                 let nt = al(/(?:TOTAL|GESAMTBETRAG|GESAMT|SUMME|BRUTTO|TOPLAM|AMOUNT)[^\d\n]{0,30}([\d.,]{3,})/);
                 alanlar.navlunTutar = nt ? window.bkTutarNormalize(nt) : '';
-            }
+            } else if(!tasimaEvraki) uyarilar.push('Navlun fatura no okunamadı (' + ad + ') — alan boş bırakıldı.');
+            if(!navlunOkunmadi) {
             // Navlun faturasındaki ayrı kalemler (TEK TRANS vb.): "NAVLUN BEDELİ: 2.450 EUR", "SİGORTA BEDELİ: 100 EUR"
             if(!alanlar.navlunFaturaTarih) {
                 let tk = U.match(/(?:FATURA\s+TAR[I]H[I]|D[UÜ]ZENLEME\s+TAR[I]H[I])\s*:?\s*(\d{2})(\d{2})(20\d{2})\b/);
                 if(tk) alanlar.navlunFaturaTarih = tk[1] + '.' + tk[2] + '.' + tk[3];
             }
-            let nb = al(/(?:NAVLUN|NAKL[I]YE|TA[ŞS]IMA)\s+(?:BEDEL[I]|[UÜ]CRET[I]|TUTARI)\s*[:=]?\s*(?:\d+\s*ADET\s*)?(?:€|EUR|EURO)?\s*(\d[\d.,]*)/) || al(/(?:FRACHTKOSTEN|TRANSPORTKOSTEN|FREIGHT\s+(?:CHARGES?|COSTS?))\s*[:=]?\s*(?:€|EUR)?\s*(\d[\d.,]*)/);
-            let sb = al(/S[I]GORTA\s+(?:BEDEL[I]|[UÜ]CRET[I]|TUTARI|PR[I]M[I])\s*[:=]?\s*(?:€|EUR|EURO)?\s*(\d[\d.,]*)/) || al(/(?:VERSICHERUNG(?:SKOSTEN)?|INSURANCE)\s*[:=]?\s*(?:€|EUR)?\s*(\d[\d.,]*)/);
-            let sbSatir = al(/S[I]GORTA\s+(?:BEDEL[I]|[UÜ]CRET[I]|TUTARI|PR[I]M[I])[^\d\n]{0,15}(\d[\d.,]*)/);
+            let nb = al(/(?:NAVLUN|NAKL[I]YE|TA[ŞS]IMA)\s*(?:BEDEL[I]|[UÜ]CRET[I]|TUTARI)\s*[:=]?\s*(?:\d+\s*ADET\s*)?(?:€|EUR|EURO)?\s*(\d[\d.,]*)/) || al(/(?:FRACHTKOSTEN|TRANSPORTKOSTEN|FREIGHT\s+(?:CHARGES?|COSTS?))\s*[:=]?\s*(?:€|EUR)?\s*(\d[\d.,]*)/);
+            let sb = al(/S[I]GORTA\s*(?:BEDEL[I]|[UÜ]CRET[I]|TUTARI|PR[I]M[I])\s*[:=]?\s*(?:€|EUR|EURO)?\s*(\d[\d.,]*)/) || al(/(?:VERSICHERUNG(?:SKOSTEN)?|INSURANCE)\s*[:=]?\s*(?:€|EUR)?\s*(\d[\d.,]*)/);
+            let sbSatir = al(/S[I]GORTA\s*(?:BEDEL[I]|[UÜ]CRET[I]|TUTARI|PR[I]M[I])[^\d\n]{0,15}(\d[\d.,]*)/);
             if(sbSatir) sb = sbSatir;
             // Etiketsiz sigorta kalemi: "SİGORTA 50,00 EUR", "INSURANCE AMOUNT: 50 EUR"
             if(!sb) sb = al(/(?:^|[^A-Z])S[I]GORTA\s*:?\s*(\d[\d.,]*)\s*(?:€|EUR|EURO)\b/) || al(/INSURANCE\s+(?:AMOUNT|FEE|COST)\s*[:=]?\s*(?:€|EUR)?\s*(\d[\d.,]*)/);
             let sbDahil = al(/(\d[\d.,]*)\s*(?:€|EUR|EURO)\s+S[I]GORTA\s+BEDEL[I]\s+DAH[I]L/);
-            let tp = al(/[OÖ]DENECEK\s+TUTAR(?!\s*\(TL\))[^\d\n]{0,15}(\d[\d.,]*)/) || al(/GENEL\s+TOPLAM[^\d\n]{0,15}(\d[\d.,]*)/) || al(/(?:TOPLAM\s+TUTAR|FATURA\s+TOPLAMI|TOTAL\s+AMOUNT|AMOUNT\s+DUE|GESAMTBETRAG|ZAHLBETRAG|ENDBETRAG)[^\d\n]{0,15}(\d[\d.,]*)/);
+            let tp = al(/[OÖ]DENECEK\s*TUTAR(?!\s*\(TL\))[^\d\n]{0,15}(\d[\d.,]*)/) || al(/GENEL\s*TOPLAM[^\d\n]{0,15}(\d[\d.,]*)/) || al(/(?:TOPLAM\s+TUTAR|FATURA\s+TOPLAMI|TOTAL\s+AMOUNT|AMOUNT\s+DUE|GESAMTBETRAG|ZAHLBETRAG|ENDBETRAG)[^\d\n]{0,15}(\d[\d.,]*)/);
             let sayiN = function(v) { let n = parseFloat(window.bkTutarNormalize(v)); return n > 0 ? n : 0; };
             let toplamN = sayiN(tp), sigortaN = sayiN(sb), navlunN = sayiN(nb);
             // Sigorta ayrı kalem ise taşıma = toplam - sigorta (TEK TRANS: 2.600 - 100 = 2.500);
@@ -17172,6 +17234,18 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
             if(toplamN) alanlar.navlunToplam = String(toplamN);
             if(navlunN) alanlar.navlunTutar = String(navlunN);
             if(sigortaN) alanlar.sigortaTutar = String(sigortaN);
+            // Faturanın kalemleri ayrı alanlarda saklanır (ara toplam kaybolmasın): navlun + ordino + sigorta = ara toplam; + KDV = toplam
+            let kalemN = sayiN(nb), ordinoN = sayiN(al(/ORD[I]NO\s*(?:BEDEL[I]|[UÜ]CRET[I]|TUTARI)\s*[:=]?\s*(?:€|EUR|EURO)?\s*(\d[\d.,]*)/));
+            let araN = sayiN(al(/MAL\s*H[I]ZMET\s*(?:TOPLAM\s*)?TUTARI[^\d\n]{0,15}(\d[\d.,]*)/)), kdvN = 0, km, kdvRe = /KDV\s*\(\s*%\s*([1-9]\d?)\s*\)\s*:?\s*(\d[\d.,]*)/g;
+            while((km = kdvRe.exec(U))) kdvN = Math.round((kdvN + sayiN(km[2])) * 100) / 100;
+            if(alanlar.navlunFaturaNo) {
+                if(kalemN) alanlar.navlunKalem = String(kalemN);
+                if(ordinoN) alanlar.ordinoBedeli = String(ordinoN);
+                if(kdvN) alanlar.navlunKdv = String(kdvN);
+                if(araN) alanlar.navlunAraToplam = String(araN);
+                if(araN && toplamN && Math.abs(araN + kdvN - toplamN) > 0.02) uyarilar.push('Navlun faturasında ara toplam ' + araN + ' + KDV ' + kdvN + ' ≠ ödenecek ' + toplamN + ' (' + ad + ') — kontrol edin.');
+            }
+            }
         } else if(tur === 'btk') {
             alanlar.btkYaziNo = al(/\b(\d{23})\b(?!\s*\/)/) || al(/\b(\d{23})\s*\/\s*\d{1,2}\b/);
             alanlar.btkTarih = tarihler[0] || '';
@@ -17190,8 +17264,10 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
             alanlar.atrNo = atrC.atrNo;
             alanlar.atrTarih = atrC.atrTarih;
         } else if(tur === 'fatura' && (faturaEslesti || !bedelBiliniyor)) {
-            alanlar.faturaNo = al(/(?:INVOICE|RECHNUNGS?|FATURA|FACTURE|FATTURA)[\s\-]*(?:NO|NR|NUMBER|NUMMER|N°|#)\.?\s*[:#]?\s*([A-Z0-9][A-Z0-9\-\/]{0,})/);
-            alanlar.faturaTarih = trTarih(al(/(?:INVOICE DATE|RECHNUNGSDATUM|FATURA TAR[II]H[II]|DATE|DATUM|TAR[II]H)\s*[:\s]*(\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4})/));
+            alanlar.faturaNo = window.bkFaturaNoBul(U);
+            alanlar.faturaTarih = trTarih(al(/(?:INVOICE\s+DATE|RECHNUNGSDATUM|FATURA\s+TAR[I]H[I])\s*[:\s]*(\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4})/))
+                || trTarih(window.bkEtiketSutunu(U, /^(?:INVOICE\s+DATE|RECHNUNGSDATUM|FATURA\s+TAR[I]H[I])\s*:?$/))
+                || trTarih(al(/(?:DATE|DATUM|TAR[I]H)\s*[:\s]*(\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4})/));
             if(!alanlar.faturaTarih) {
                 let etiketli = U.match(/(?:INVOICE DATE|RECHNUNGSDATUM|FATURA TAR[I]H[I]|DATE|DATUM|TAR[I]H)\s*[:\s]*([^\n]{0,40})/);
                 alanlar.faturaTarih = (etiketli && ayTarih(etiketli[1])) || ayTarih(U);
@@ -17246,14 +17322,14 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         if(tur === 'ihracat') {
             let fm = U.match(/(?:^|[^A-Z0-9])N\s?380[\]\s:\-]*([A-Z0-9][A-Z0-9\-\/]{1,20})/) || U.match(/RECHNUNGS?[\s-]*N(?:R|UMMER)\.?\s*:?\s*([A-Z0-9][A-Z0-9\-\/]{1,20})/);
             let tutar = faturaEslesti ? String(aracBedeli) : window.bkTutarNormalize(al(/(?:AMOUNT\s+INVOICED|RECHNUNGSSUMME|RECHNUNGSBETRAG|GESAMTBETRAG|IN\s+RECHNUNG\s+GESTELLT)[^\d\n]{0,40}(\d[\d.,]{3,})/));
-            if(fm) aday('faturaRef', { faturaNo: fm[1].replace(/[;,.]+$/, ''), faturaTarih: tarihSonra(fm.index + fm[0].length, 30), fatura: tutar }, 2);
+            if(fm) aday('faturaRef', { faturaNo: window.bkFaturaNoGecerli(fm[1]), faturaTarih: tarihSonra(fm.index + fm[0].length, 30), fatura: tutar }, 2);
         } else if(tur === 'atr') {
             let fm = U.match(/\bRE(?:CHNUNG)?\.?\s?(?:NR\.?|NO\.?)?\s*:?\s*(\d[A-Z0-9\-\/]{2,20})/) || U.match(/(?:INVOICE|FATURA)\s*(?:NO|NR)\.?\s*:?\s*([A-Z0-9][A-Z0-9\-\/]{2,20})/);
             let tutar = al(/(?:RECHNUNGSBETRAG|INVOICE\s+AMOUNT|FATURA\s+TUTARI)[^\d\n]{0,15}(\d[\d.,]*)/);
-            if(fm) aday('faturaRef', { faturaNo: fm[1], faturaTarih: tarihSonra(fm.index + fm[0].length, 25), fatura: tutar ? window.bkTutarNormalize(tutar) : '' }, 3);
+            if(fm) aday('faturaRef', { faturaNo: window.bkFaturaNoGecerli(fm[1]), faturaTarih: tarihSonra(fm.index + fm[0].length, 25), fatura: tutar ? window.bkTutarNormalize(tutar) : '' }, 3);
         } else if(tur === 'transfer' && transfer) {
             let fb = transfer.faturaBilgisi || [];
-            if(fb.length === 1) aday('faturaRef', { faturaNo: fb[0], faturaTarih: '', fatura: '' }, 4);
+            if(fb.length === 1) aday('faturaRef', { faturaNo: window.bkFaturaNoGecerli(fb[0]), faturaTarih: '', fatura: '' }, 4);
         }
         // A.TR: A.TR belgesi → ihracat beyannamesi (44. kutu N018) → T1 / CMR ekli belgeler listesi
         if(tur !== 'atr' && tur !== 'beyanname') {
@@ -17311,13 +17387,13 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
             if(cu) aday('cikisUlke', cu, 3);
         }
         // Navlun: navlun faturası → CMR / faturadaki navlun-sigorta dökümü (navlun faturası değilse)
-        if(tur !== 'navlun' && (cmr || tur === 'fatura')) {
+        if((tur !== 'navlun' || navlunOkunmadi) && (cmr || tur === 'fatura')) {
             let nb = al(/(?:FRACHTKOSTEN|TRANSPORTKOSTEN|FREIGHT\s+(?:CHARGES?|COSTS?)|NAVLUN\s+BEDEL[I])[^\d\n]{0,20}(\d[\d.,]{2,})/);
             let sb = al(/(?:VERSICHERUNG(?:SKOSTEN)?|INSURANCE|S[I]GORTA\s+BEDEL[I])[^\d\n]{0,20}(\d[\d.,]{1,})/);
             let n = parseFloat(window.bkTutarNormalize(nb)), sg = parseFloat(window.bkTutarNormalize(sb));
             if(n >= 100 && n <= 20000) aday('navlunRef', { navlunTutar: String(n), sigortaTutar: sg > 0 && sg < n ? String(sg) : '' }, 2);
         }
-        return { tur: tur, alanlar: alanlar, transfer: transfer, faturaEslesti: tur === 'fatura' && faturaEslesti, kutu44: kutu44, adaylar: adaylar };
+        return { tur: tur, alanlar: alanlar, transfer: transfer, faturaEslesti: tur === 'fatura' && faturaEslesti, kutu44: kutu44, adaylar: adaylar, uyarilar: uyarilar };
     };
 
     // ─── GAS JSONP ───────────────────────────────────────────────────────
@@ -17345,7 +17421,7 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         if(!arac.evrakLink) throw new Error('Araç klasörü tanımlı değil (evrakLink yok).');
         let rapor = { okunan: 0, bulunan: [], hatalar: [], uyarilar: [], atlanan: 0, atrBilgi: null };
         let alanlar = {}, transferler = [], taranan = {}, kesinFatura = null, cocKlasor = {}, cocOylar = {}, adayEn = {}, tasimaBelgesi = false, antrepoEvrak = false, navlunFatura = null, plakaAdaylar = [];
-        let k44Fatura = null, k44Navlun = null, k44Transferler = [], k44Atr = null, faturaBulunan = null;
+        let k44Fatura = null, k44Navlun = null, k44Transferler = [], k44Atr = null, faturaBulunan = null, okunanFaturalar = [];
         let evrakCikarimlari = []; // Faz 2.1: denetim motoru için alan çıkarımları (gölge mod, akışı etkilemez)
         let COC_RE = /\bCOC\b|KONFORMIT|CERTIFICATE OF CONFORMITY|UYGUNLUK BELGES|ARTIKEL\s*4[45]|\bART\.?\s*4[45]\b|§\s*21\b|EINZELGENEHMIGUNG|DATENBEST|EINZELFAHRZEUG/;
         let bosDeger = function(v) { let s = String(v == null ? '' : v).trim(); return !s || /^[-–—]+$/.test(s); };
@@ -17421,6 +17497,8 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
                 });
                 if(Object.keys(tk).some(function(k) { return tk[k]; })) c.tur = 'coc';
             }
+            (c.uyarilar || []).forEach(function(u) { rapor.uyarilar.push(u); });
+            if(c.tur === 'fatura' && c.alanlar.faturaNo) okunanFaturalar.push({ no: c.alanlar.faturaNo, tarih: c.alanlar.faturaTarih || '', ad: f.ad, eslesti: !!c.faturaEslesti });
             if(c.faturaEslesti && c.alanlar.faturaNo) kesinFatura = { faturaNo: c.alanlar.faturaNo, faturaTarih: c.alanlar.faturaTarih };
             if(c.tur === 'fatura' && c.alanlar.faturaNo && !faturaBulunan) faturaBulunan = { faturaNo: c.alanlar.faturaNo, faturaTarih: c.alanlar.faturaTarih };
             Object.keys(c.alanlar).forEach(function(k) { if(c.alanlar[k] && !alanlar[k]) alanlar[k] = c.alanlar[k]; });
@@ -17536,6 +17614,14 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
             let ayni = [adayFatura, k44Fatura ? { faturaNo: k44Fatura.no, faturaTarih: k44Fatura.tarih } : null].find(function(x) { return x && x.faturaTarih && String(x.faturaNo).toUpperCase() === String(faturaKaynak.faturaNo).toUpperCase(); });
             if(ayni) faturaKaynak = { faturaNo: faturaKaynak.faturaNo, faturaTarih: ayni.faturaTarih };
         }
+        // Klasörde aynı bedelli ama FARKLI numaralı iki araç faturası varsa hangisinin geçerli olduğu tahmin edilmez
+        let fSade = function(x) { return String(x || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); };
+        let fAday = okunanFaturalar.some(function(x) { return x.eslesti; }) ? okunanFaturalar.filter(function(x) { return x.eslesti; }) : okunanFaturalar;
+        if(fAday.some(function(x) { return fSade(x.no) !== fSade(fAday[0].no); })) {
+            rapor.uyarilar.push('Araç faturası farklı numaralarla okundu: ' + fAday.map(function(x) { return x.no + (x.tarih ? ' / ' + x.tarih : '') + ' (' + x.ad + ')'; }).join('; ') + ' — kart değiştirilmedi, doğru olanı elle girin.');
+            faturaKaynak = null;
+            delete alanlar.faturaNo; delete alanlar.faturaTarih;
+        }
         if(faturaKaynak) {
             if(tumunuOku && (kesinFatura || faturaBulunan)) window.aracVerisiBirlestir(arac, faturaKaynak, [], false);
             else window.aracVerisiBirlestir(arac, faturaKaynak, [], false, null, true);
@@ -17614,15 +17700,15 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         // Normal taramada da: asıl navlun faturası ve etiketli kaynaktan plaka kayıttakinin önüne geçer
         if(!tumunuOku) {
             let kesin = {};
-            if(navlunFatura && !arac.navlunManuel) ['navlunFaturaNo', 'navlunFaturaTarih', 'navlunTutar', 'sigortaTutar', 'navlunToplam'].forEach(function(k) { if(navlunFatura[k]) kesin[k] = navlunFatura[k]; });
+            if(navlunFatura && !arac.navlunManuel) ['navlunFaturaNo', 'navlunFaturaTarih', 'navlunTutar', 'sigortaTutar', 'navlunToplam', 'navlunKalem', 'ordinoBedeli', 'navlunKdv', 'navlunAraToplam'].forEach(function(k) { if(navlunFatura[k]) kesin[k] = navlunFatura[k]; });
             if(adayEn.tirPlaka && adayEn.tirPlaka.o <= 5 && alanlar.tirPlaka) kesin.tirPlaka = alanlar.tirPlaka;
             if(Object.keys(kesin).length) window.aracVerisiBirlestir(arac, kesin, [], false);
         }
         // Tümünü Yeniden Oku: A.TR ve navlun faturası (no, tarih, navlun, sigorta) bulunduysa kayıtlıyı günceller
         if(tumunuOku) {
             let yeni = {};
-            ['atrNo', 'atrTarih', 'navlunFaturaNo', 'navlunFaturaTarih', 'navlunTutar', 'sigortaTutar', 'navlunToplam', 'tirPlaka', 'cikisUlke', 'gonderici'].forEach(function(k) {
-                if(arac.navlunManuel && /^(navlunTutar|sigortaTutar|navlunToplam)$/.test(k)) return;
+            ['atrNo', 'atrTarih', 'navlunFaturaNo', 'navlunFaturaTarih', 'navlunTutar', 'sigortaTutar', 'navlunToplam', 'navlunKalem', 'ordinoBedeli', 'navlunKdv', 'navlunAraToplam', 'tirPlaka', 'cikisUlke', 'gonderici'].forEach(function(k) {
+                if(arac.navlunManuel && /^(navlunTutar|sigortaTutar|navlunToplam|navlunKalem|ordinoBedeli|navlunKdv|navlunAraToplam)$/.test(k)) return;
                 if(alanlar[k]) yeni[k] = alanlar[k];
             });
             if(Object.keys(yeni).length) window.aracVerisiBirlestir(arac, yeni, [], false);
@@ -18355,8 +18441,10 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         // Navlun ayrı faturadır; yalnızca navlunun bedele dahil olmadığı teslim şekillerinde (EXW, FCA, FOB, FAS) istenir
         let teslim = String(d.teslim || 'CIF').toUpperCase().trim();
         if(/^(EXW|FCA|FOB|FAS)\b/.test(teslim)) {
-            html('bk-navlun-fatura-no-tarih', duz('bk-navlun-no', d.navlunFaturaNo, 'No', 'nno') + ' / ' + duz('bk-navlun-tarih', d.navlunFaturaTarih, 'GG.AA.YYYY', 'ntar') + kopyaBtn(d.navlunFaturaNo));
-            html('bk-44-navlun-fatura', duz('bk-44-navlun-no', d.navlunFaturaNo, 'No', 'nno') + ' / ' + duz('bk-44-navlun-tarih', d.navlunFaturaTarih, 'GG.AA.YYYY', 'ntar') + kopyaBtn(d.navlunFaturaNo));
+            let nNo = String(d.navlunFaturaNo || '').trim(), nAyni = nNo && nNo.toUpperCase() === String(d.faturaNo || '').trim().toUpperCase();
+            let nUyari = (!nNo || nAyni) ? ' <span class="no-print" style="font-size:10px;color:var(--warning);font-family:inherit;">⚠ ' + (nAyni ? 'araç fatura no ile aynı, kontrol edin' : 'navlun fatura no yok') + '</span>' : '';
+            html('bk-navlun-fatura-no-tarih', duz('bk-navlun-no', d.navlunFaturaNo, 'No', 'nno') + ' / ' + duz('bk-navlun-tarih', d.navlunFaturaTarih, 'GG.AA.YYYY', 'ntar') + kopyaBtn(d.navlunFaturaNo) + nUyari);
+            html('bk-44-navlun-fatura', duz('bk-44-navlun-no', d.navlunFaturaNo, 'No', 'nno') + ' / ' + duz('bk-44-navlun-tarih', d.navlunFaturaTarih, 'GG.AA.YYYY', 'ntar') + kopyaBtn(d.navlunFaturaNo) + nUyari);
             // Navlun: navlun faturası (NAVLUN BEDELİ / SİGORTA BEDELİ) → kartta kaydedilen → hesap makinesi. Sabit tutar yok.
             let sayi = function(v) { let n = parseFloat(window.bkTutarNormalize(v)); return n > 0 ? n : 0; };
             let trSayi = function(n) { return Number(n || 0).toLocaleString('tr-TR', { maximumFractionDigits: 2 }); };
@@ -18374,7 +18462,9 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
                 '<span id="bk-navlun-toplam-kap"' + (navlunN ? '' : ' style="display:none;"') + '> = <b id="bk-navlun-toplam">' + esc(topla(navlunN, sigortaN)) + '</b> €</span>' +
                 (hesaptan ? ' <span class="no-print" style="font-size:10px;color:var(--warning);font-family:inherit;" title="Navlun faturası bulunamadı; hesap makinesindeki son navlun / sigorta kullanıldı">(hesap makinesinden)</span>' : '') +
                 (varsayilan ? ' <span class="no-print" style="font-size:10px;color:var(--warning);font-family:inherit;" title="Navlun faturası, CMR dökümü ve hesap makinesi değeri bulunamadı; tutarı elle girin">(navlun faturası bulunamadı)</span>' : '') +
-                kopyaBtn(navlunN ? trSayi(navlunN) : ''));
+                kopyaBtn(navlunN ? trSayi(navlunN) : '') +
+                (sayi(d.navlunKalem) && (sayi(d.ordinoBedeli) || sayi(d.navlunKdv)) && Math.abs(sayi(d.navlunKalem) + sayi(d.ordinoBedeli) + sayi(d.navlunKdv) - navlunN) < 0.02
+                    ? '<div class="no-print" style="font-size:10px;opacity:.75;font-family:inherit;">Navlun ' + trSayi(sayi(d.navlunKalem)) + ' + Ordino ' + trSayi(sayi(d.ordinoBedeli)) + ' + KDV ' + trSayi(sayi(d.navlunKdv)) + ' €</div>' : ''));
             let nVal = document.getElementById('bk-navlun-tutar-val'), sVal = document.getElementById('bk-sigorta-val');
             // Kaydet'te otomatik gelen değer araca yazılmasın diye işaretlenir
             if(nVal) nVal.dataset.oto = nKayit ? '' : String(navlunN || '');
@@ -32037,8 +32127,8 @@ window._gunlukOtoYedek = function() {
 })();
 
 </script>
-<script src="tse-baglanti.js?v=172"></script>
-<script src="denetim-motoru.js?v=2026-12-03-d5"></script>
-<script src="evrak-cikarici.js?v=2026-11-08-c2"></script>
+<script src="tse-baglanti.js?v=173"></script>
+<script src="denetim-motoru.js?v=2026-12-23-d6"></script>
+<script src="evrak-cikarici.js?v=2026-12-23-c3"></script>
 </body>
 </html>
