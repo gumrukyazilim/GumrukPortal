@@ -8943,7 +8943,7 @@ window.isoToTr = function(iso) {
 
 // ═══════════════════════════════════════════════════════════════
 // GELECEK ARAÇ — TEK TIKLA 4'LÜ PAKET (APM + TSE Tutanağı + ULM + Egzoz)
-// Gelen Araçlar'daki motoru (window.TSE.tse3LuPaketUret, tse-baglanti.js?v=176) AYNEN
+// Gelen Araçlar'daki motoru (window.TSE.tse3LuPaketUret, tse-baglanti.js?v=177) AYNEN
 // kullanır; burada yalnızca veri toplanır, Drive klasörü sağlanır ve sonuç
 // bağlantıları Gelecek Araç kaydına yazılır.
 // ═══════════════════════════════════════════════════════════════
@@ -9069,7 +9069,7 @@ window.gelecekDortluPaketUret = async function() {
     if (window.denetimKilitKontrol && !window.denetimKilitKontrol(arac.sasi, "TSE 4'lü paket")) return;
     if (!arac.firma || !arac.marka) { alert('⚠️ Drive klasörü için Firma ve Marka alanları gerekli.'); return; }
     if (!window.TSE || typeof window.TSE.tse3LuPaketUret !== 'function') {
-        alert('⚠️ TSE paket modülü (tse-baglanti.js?v=176) yüklenemedi. Sayfayı yenileyip tekrar deneyin.');
+        alert('⚠️ TSE paket modülü (tse-baglanti.js?v=177) yüklenemedi. Sayfayı yenileyip tekrar deneyin.');
         return;
     }
     if (btn) { btn.disabled = true; btn.style.opacity = '.6'; }
@@ -17057,6 +17057,34 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         return { no: no, tarih: no && m[2] ? m[2].padStart(2, '0') + '.' + m[3].padStart(2, '0') + '.' + m[4] : '' };
     };
 
+    // Metindeki ilk yabancı şirket unvanı (gönderici). "KG" hem şirket türü hem kilogramdır: "2.618 KG", "Rohmasse (kg)" unvan sayılmaz.
+    window.bkGondericiUnvanBul = function(metin, enCokSatir, tasima) {
+        let SIRKET = /\b(GMBH|AG|S\.?\s?P\.?\s?A\.?|S\.?R\.?L\.?|LTD|LIMITED|LLC|INC|B\.V\.|KG|SARL|S\.A\.|OY|AB)\b\.?/;
+        let HARIC = /T[UÜ]RK|ISTANBUL|OTOMOT|MOTORLU|SANAY|T[I]CARET|A\.?\s?Ş|LIM[I]TED\s+Ş|FIRMA|COMPANY|SAYIN/, TASIMA = /TRANS\b|LOJ[I]ST|SPED|ROAD|DSV|SCHENKER/;
+        let st = String(metin || '').split(/\n|•|·/).map(function(x) { return x.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
+        for(let i = 0; i < Math.min(st.length, enCokSatir); i++) {
+            // "Firma CK VIP Rent GmbH, An der …": baştaki hitap atılır
+            let su = st[i].toLocaleUpperCase('tr').replace(/İ/g, 'I').replace(/^FIRMA\s*:?\s+|\s+FIRMA$/g, '');
+            if(HARIC.test(su) || (tasima && TASIMA.test(su))) continue;
+            let re = new RegExp(SIRKET.source, 'g'), m;
+            while((m = re.exec(su))) {
+                let on = su.slice(0, m.index);
+                if(m[1] === 'KG' && (/[\d.,:(\[]\s*$/.test(on) || /MASSE?\b|GEWICHT|WEIGHT|A[GĞ]IRLI|K[UÜ]TLE|K[I]LO|BRUTTO|NETTO|BR[UÜ]T|\bNET\b/.test(on))) continue;
+                let ad = su.slice(0, m.index + m[0].length).replace(/^.*?(?:VON|FROM|SELLER|VERKÄUFER|EXPORTER|VERSENDER|AUSFÜHRER)\s*:?\s*/, '').replace(/^[^A-ZÄÖÜ0-9]+/, '').replace(/[,;:.]+$/, '').trim();
+                // Unvanda şirket türünden başka sözcük olmalı ("AG AUTOMOBILE GMBH" → baştaki AG'de durulmaz)
+                if(!/[A-ZÄÖÜ]{2}/.test(ad.replace(new RegExp(SIRKET.source, 'g'), ''))) continue;
+                if(ad.length >= 4 && ad.length <= 70) return ad;
+            }
+        }
+        return '';
+    };
+    // Kartta gümrük kodlu gönderici varken belgeden başka bir unvan okunursa true (kod başka firmaya bağlanmasın)
+    window.bkGondericiFarkli = function(mevcut, yeniUnvan) {
+        let KOD = /\b\d{2}[A-Z]{2}\d{7,12}\b/;
+        let n = function(v) { return String(v || '').replace(KOD, '').toLocaleUpperCase('tr').replace(/İ/g, 'I').replace(/\b(GMBH|AG|KG|CO|LTD|SPA|SRL|INH)\b/g, '').replace(/[^A-Z0-9ÇĞÖŞÜÄ]/g, ''); };
+        let a = n(mevcut), b = n(yeniUnvan);
+        return KOD.test(String(mevcut || '')) && !!a && !!b && a.indexOf(b) === -1 && b.indexOf(a) === -1;
+    };
     window.evrakMetniSiniflandir = async function(ad, metin, arac) {
         metin = String(metin || '').replace(/\\([#.\-\[\]()*&_])/g, '$1');
         // Latin kelimeler (INVOICE, TRANSIT...) bozulmasın: tr büyük harf + I→I
@@ -17315,16 +17343,8 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
             let INC = '(EXW|FCA|FAS|FOB|CFR|CIF|CPT|CIP|DAP|DPU|DDP)';
             let teslim = U.match(new RegExp('(?:INCOTERMS?|LIEFERUNG|LIEFERBEDINGUNG\\w*|DELIVERY|TESL[I]M\\w*)[^\\n]{0,60}?\\b' + INC + '\\b')) || U.match(new RegExp('\\b' + INC + '\\b[^\\n]{0,30}INCOTERMS'));
             if(teslim) alanlar.teslim = teslim[1];
-            // Gönderici: fatura başlığındaki ilk şirket unvanı (alıcı Türk firması değil)
-            let SIRKET = /\b(GMBH|AG|S\.?\s?P\.?\s?A\.?|S\.?R\.?L\.?|LTD|LIMITED|LLC|INC|B\.V\.|KG|SARL|S\.A\.|OY|AB)\b\.?/;
-            let satirlar = metin.split(/\n|•|·/).map(function(x) { return x.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
-            for(let i = 0; i < Math.min(satirlar.length, 40); i++) {
-                let su = satirlar[i].toLocaleUpperCase('tr').replace(/İ/g, 'I');
-                let m = su.match(SIRKET);
-                if(!m || /T[UÜ]RK|ISTANBUL|OTOMOT|MOTORLU|SANAY|T[I]CARET|A\.?\s?Ş|LIM[I]TED\s+Ş|FIRMA|COMPANY|SAYIN/.test(su)) continue;
-                let ad = su.slice(0, m.index + m[0].length).replace(/^.*?(?:VON|FROM|SELLER|VERKÄUFER)\s*:?\s*/, '').replace(/[,;:.]+$/, '').trim();
-                if(ad.length >= 4 && ad.length <= 70) { alanlar.gonderici = ad; break; }
-            }
+            // Gönderici: fatura başlığındaki ilk şirket unvanı (alıcı Türk firması değil). Ordino / CMR / T2 fatura sanılsa da kaynağı fatura değildir.
+            if(!tasimaEvraki) { let unvan = window.bkGondericiUnvanBul(metin, 40, false); if(unvan) alanlar.gonderici = unvan; }
             // Çıkış ülkesi: satıcının ülkesi (MRN varsa kartta o önceliklidir)
             let ulke = saticiUlke(U.slice(0, 1500));
             if(ulke) alanlar.cikisUlke = ulke;
@@ -17391,17 +17411,7 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
             aday('teknik', tk, tur === 'ihracat' ? 2 : tur === 'fatura' ? 3 : 4);
         }
         // Gönderici: ticari fatura → ihracat beyannamesi (ihracatçı) → A.TR 1. kutu → CMR 1. kutu
-        if(tur === 'ihracat' || tur === 'atr' || cmr) {
-            let SIRKET = /\b(GMBH|AG|S\.?\s?P\.?\s?A\.?|S\.?R\.?L\.?|LTD|LIMITED|LLC|INC|B\.V\.|KG|SARL|S\.A\.|OY|AB)\b\.?/;
-            let st = metin.split(/\n|•|·/).map(function(x) { return x.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
-            for(let i = 0; i < Math.min(st.length, 80); i++) {
-                let su = st[i].toLocaleUpperCase('tr').replace(/İ/g, 'I');
-                let m = su.match(SIRKET);
-                if(!m || /T[UÜ]RK|ISTANBUL|OTOMOT|MOTORLU|SANAY|T[I]CARET|A\.?\s?Ş|LIM[I]TED\s+Ş|FIRMA|COMPANY|SAYIN|TRANS\b|LOJ[I]ST|SPED|ROAD|DSV|SCHENKER/.test(su)) continue;
-                let ad = su.slice(0, m.index + m[0].length).replace(/^.*?(?:VON|FROM|SELLER|VERKÄUFER|EXPORTER|VERSENDER|AUSFÜHRER)\s*:?\s*/, '').replace(/^[^A-Z]+/, '').replace(/[,;:.]+$/, '').trim();
-                if(ad.length >= 4 && ad.length <= 70) { aday('gonderici', ad, tur === 'ihracat' ? 2 : tur === 'atr' ? 3 : 4); break; }
-            }
-        }
+        if(tur === 'ihracat' || tur === 'atr' || cmr) aday('gonderici', window.bkGondericiUnvanBul(metin, 80, true), tur === 'ihracat' ? 2 : tur === 'atr' ? 3 : 4);
         if(tur === 'ihracat') {
             let tm = U.match(/(?:LIEFERBEDINGUNG\w*|DELIVERY\s+TERMS?)[\s\S]{0,40}?\b(EXW|FCA|FAS|FOB|CFR|CIF|CPT|CIP|DAP|DPU|DDP)\b/);
             if(tm) aday('teslim', tm[1], 2);
@@ -17740,6 +17750,10 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
             });
         }
         // Gönderici: faturadan yalnızca unvan gelse de kayıttaki gümrük kodu (26DE…) korunur
+        if(alanlar.gonderici && window.bkGondericiFarkli && window.bkGondericiFarkli(arac.gonderici, alanlar.gonderici)) {
+            rapor.uyarilar.push('Gönderici belgede "' + alanlar.gonderici + '" okundu, kartta "' + arac.gonderici + '" — kart değiştirilmedi.');
+            delete alanlar.gonderici;
+        }
         if(alanlar.gonderici) alanlar.gonderici = window.bkGondericiBirlestir(arac.gonderici, arac.gondericiKodu, alanlar.gonderici);
         // Normal taramada da: asıl navlun faturası ve etiketli kaynaktan plaka kayıttakinin önüne geçer
         if(!tumunuOku) {
@@ -32191,7 +32205,7 @@ window._gunlukOtoYedek = function() {
 })();
 
 </script>
-<script src="tse-baglanti.js?v=176"></script>
+<script src="tse-baglanti.js?v=177"></script>
 <script src="denetim-motoru.js?v=2026-12-23-d8"></script>
 <script src="evrak-cikarici.js?v=2026-12-23-c5"></script>
 </body>
