@@ -15,7 +15,9 @@
  *   cmr:    { kap, kapTanim, brut, aracSayisi, cocKutleToplami }, // CMR kutu 6-9 / 11
  *   ozet:   { kap, brut },                                       // özet beyan ("Brüt Kütle" alanı)
  *   coc:    { sasi, tvv, kutle13, kutle132, motorKodu, montajUlkesi }, // 0.10, 0.2, 13, 13.2, 21, 0.8
- *   ulm:    { sasi, tvv, motorNo, motorKodu }
+ *   ulm:    { sasi, tvv, motorNo, motorKodu },
+ *   ihracat:{ mrnNo, sasi, gtip, faturaNo, faturaTutar, brut, net, durum, yakit }, // ihracat beyannamesi (MRN)
+ *   mrn:    { sasi, gtip, aracBrut, ... }                         // T1/T2 transit
  * }
  * Her değer düz değer ya da { deger, kaynak:{dosyaId, ad}, ham } olabilir.
  *
@@ -28,7 +30,7 @@
 })(typeof window !== 'undefined' ? window : this, function () {
   'use strict';
 
-  var SURUM = '2026-12-23-d6';
+  var SURUM = '2026-12-23-d7';
 
   var VARSAYILAN_AYARLAR = {
     // Kontrol hanesi tutmazsa KİLİT olan şasi ilk haneleri (kullanıcı kararı 2026-11-08: K. Amerika 1-5 + Çin L)
@@ -41,7 +43,10 @@
     homoglifSiniflari: [['1', 'I', 'L'], ['0', 'O', 'Q', 'D'], ['8', 'B'], ['5', 'S'], ['2', 'Z'], ['6', 'G']],
     // Desenli (güvenlik zeminli) belgelere özel ek sınıflar: A.TR'nin yeşil guilloche dalgaları K'nin bacaklarıyla
     // çakışıp OCR'da R okutuyor (2026-11-08, S580: belgede W1K, OCR WIR). Yalnız o belgenin karşılaştırmalarında geçerli.
-    belgeHomoglifleri: { atr: [['K', 'R']] }
+    // Gümrük formlarının küçük puntosunda 6/8 ve 0/9 da karışır (W1NWM0BB0VX114603 → …114803, WUAZZZFU3VN901520 → …001520).
+    belgeHomoglifleri: { atr: [['K', 'R'], ['0', '9'], ['6', '8']], ihracat: [['0', '9'], ['6', '8']], mrn: [['0', '9'], ['6', '8']] },
+    ihracatKiloAralik: [500, 4500],   // binek araç (8703) için makul brüt kg
+    ihracatCocFazlaKg: 300            // MRN brüt, CoC kütlesinden bu kadar fazlaysa UYARI
   };
   // Belgeye özel homoglif sınıflarıyla genişletilmiş ayar
   function belgeAyari(ayar, belgeler) {
@@ -105,10 +110,18 @@
     return cikti;
   }
   function katlayici(ayar) {
-    var harita = { 'ℓ': '1' };
+    // Ortak karakteri olan sınıflar birleşir ([8,B] + [6,8] → B, 6, 8 aynı)
+    var gruplar = [['1', 'ℓ']], harita = {};
     (ayar.homoglifSiniflari || []).forEach(function (sinif) {
-      sinif.forEach(function (ch) { harita[ch] = sinif[0]; });
+      var yeni = sinif.slice();
+      gruplar = gruplar.filter(function (g) {
+        if (!g.some(function (ch) { return yeni.indexOf(ch) > -1; })) return true;
+        yeni = yeni.concat(g);
+        return false;
+      });
+      gruplar.push(yeni);
     });
+    gruplar.forEach(function (g) { var t = g.slice().sort()[0]; g.forEach(function (ch) { harita[ch] = t; }); });
     return function (s) { return s.split('').map(function (ch) { return harita[ch] || ch; }).join(''); };
   }
   function gorunur(s) { return String(s).replace(/ℓ/g, 'l'); }
@@ -204,12 +217,21 @@
     } else if (nokta > -1 || virgul > -1) {
       var ayr = nokta > -1 ? '.' : ',';
       var parcalar = t.split(ayr);
-      // Tek ayırıcı ve ardından tam 3 hane → binlik (2.150 kg); aksi hâlde ondalık (2150,5)
-      if (parcalar.length > 2 || (parcalar.length === 2 && parcalar[1].length === 3)) t = parcalar.join('');
+      // Tek ayırıcı ve ardından tam 3 hane → binlik (2.150 kg); aksi hâlde ondalık (2150,5 · 2518,000)
+      if (parcalar.length > 2 || (parcalar.length === 2 && parcalar[1].length === 3 && parcalar[0].length <= 3)) t = parcalar.join('');
       else t = parcalar.join('.');
     }
     var n = parseFloat(t);
     return isFinite(n) ? n : null;
+  }
+  // Para: "116.180,00" · "535.000,-" · "102000EUR" · "215000.00" · 116180 → sayı
+  function paraAyristir(v) {
+    if (typeof v === 'number') return isFinite(v) ? v : null;
+    return kgAyristir(String(v == null ? '' : v).replace(/[.,]\s*[-–]+/g, ''));
+  }
+  function paraYaz(n) {
+    var p = Math.abs(n).toFixed(2).split('.');
+    return p[0].replace(/\B(?=(\d{3})+$)/g, '.') + ',' + p[1] + ' EUR';
   }
   var SAYI_KELIME = { 'BIR': 1, 'BİR': 1, 'ONE': 1, 'EIN': 1, 'EINS': 1, 'EINE': 1, 'IKI': 2, 'İKİ': 2, 'TWO': 2, 'ZWEI': 2 };
   // GG/AA/YYYY, GG.AA.YYYY, GG-AA-YY, YYYY-AA-GG: tarih kap / adet sayısı değildir ("21/12/2026" → 21 olmaz)
@@ -516,6 +538,120 @@
     return sonuc('GTIP_YAKIT', B, 'GECTI', '', 'Yakıt türü GTİP ile uyumlu', degerler);
   }
 
+  // ── İhracat beyannamesi (MRN) + A.TR kuralları (kullanıcı kuralı 2026-12-23) ──────────────
+  // Firma yalnız YENİ araç ithal eder. AB Kombine Nomenklatür'de binek araçta 8703 xx 90 = kullanılmış,
+  // eşyada 8704 xx 39 / 99 = kullanılmış. (8703 90 "diğerleri", 8703 50/70 alt ayrımsız: kural dışı.)
+  function gtip8(v) { return String(v == null ? '' : v).replace(/\D/g, '').slice(0, 8); }
+  function kullanilmisGtip(v) {
+    var g = gtip8(v);
+    if (g.length < 8) return null;
+    var alt = g.slice(4, 6);
+    if (g.slice(0, 4) === '8703' && g.slice(6) === '90' && /^(2[1-4]|3[1-3]|4\d|60|80)$/.test(alt))
+      return { kod: g, beklenen: g.slice(0, 6) + (alt === '23' || alt === '32' || alt === '33' ? '19' : '10') };
+    if (g.slice(0, 4) === '8704' && /^(2[1-3]|3[12]|4[1-3]|5[12])$/.test(alt) && /^[39]9$/.test(g.slice(6)))
+      return { kod: g, beklenen: g.slice(0, 7) + '1' };
+    return null;
+  }
+  function dolu(girdi, belge) { var b = girdi[belge] || {}; return Object.keys(b).some(function (k) { return !bos(deger(b[k])); }); }
+  var GTIP_BELGE = [['İhracat beyannamesi (MRN)', 'ihracat', 'gtip'], ['A.TR', 'atr', 'gtip'], ['T1/T2', 'mrn', 'gtip']];
+
+  function R_belgeGtip(girdi) {
+    var B = 'GTİP: MRN / A.TR / T2 yeni araç kodu mu, kartla aynı mı';
+    var a = girdi.arac || {}, d = topla(girdi, GTIP_BELGE).map(function (x) { x.deger = gtip8(x.deger); return x; });
+    var kart = gtip8(deger(a.gtip)), yakit = deger(a.yakit), aile = yakitAilesi(yakit);
+    var degerler = d.concat(kart ? [{ kaynak: 'Kart', deger: kart, belge: 'arac' }] : []);
+    if (!d.length) return sonuc('BELGE_GTIP', B, 'UYGULANMAZ', '', 'Okunan belgelerde GTİP yok (A.TR\'de yazması zorunlu değildir)', degerler);
+    var sorun = [];
+    var gruplar = {};
+    degerler.forEach(function (x) { var k = kullanilmisGtip(x.deger); if (k) (gruplar[k.kod] = gruplar[k.kod] || { k: k, n: [] }).n.push(x.kaynak); });
+    Object.keys(gruplar).forEach(function (kod) {
+      var g = gruplar[kod];
+      sorun.push('KRİTİK GTİP HATASI: Belgede kullanılmış/diğerleri kodu (' + kod + ') girilmiş. Yeni ' +
+        (kod.slice(4, 6) === '80' ? 'elektrikli ' : '') + 'araç için ' + g.k.beklenen + ' olmalıdır. (' + g.n.join(', ') + ')');
+    });
+    [['İhracat beyannamesi', 'ihracat'], ['A.TR', 'atr'], ['T1/T2', 'mrn']].forEach(function (x) {
+      var b = girdi[x[1]] || {};
+      if (deger(b.durum) === 'KULLANILMIS') sorun.push(x[0] + ' eşya tanımında araç KULLANILMIŞ yazıyor; firma yalnız yeni araç ithal eder.');
+    });
+    d.forEach(function (x) {
+      if (kullanilmisGtip(x.deger)) { // yeni/kullanılmış hanesi dışında kartla fark varsa ayrıca yazılır
+        if (kart && kart.slice(0, 6) !== x.deger.slice(0, 6)) sorun.push(x.kaynak + ' GTİP ' + x.deger + ', kartta ' + kart + '.');
+      } else if (kart && kart.length === 8 && kart !== x.deger) sorun.push(x.kaynak + ' GTİP ' + x.deger + ', kartta ' + kart + ' — araç tipi / kod uyuşmuyor.');
+      // Yakıt: kart (TSE/CoC) yakıtı; kartta yoksa yalnız belgenin kendi tanımındaki "Elektro"
+      var y = aile ? yakit : (yakitAilesi(deger((girdi[x.belge] || {}).yakit)) === 'ELEKTRIK' ? 'Elektrikli' : '');
+      var c = y ? gtipYakitDenetle(x.deger, y) : null;
+      if (c && c.celiski) sorun.push(x.kaynak + ': GTİP ' + x.deger + ' (' + c.beklenen.aciklama + ') ile araç yakıtı "' + y + '" uyuşmuyor.');
+    });
+    if (sorun.length) return sonuc('BELGE_GTIP', B, 'KALDI', 'KRITIK', sorun.join(' '), degerler);
+    return sonuc('BELGE_GTIP', B, kart ? 'GECTI' : 'DOGRULANAMADI', '', kart ? 'Yeni araç kodu ve kartla aynı' : 'Yeni araç kodu; kartta GTİP olmadığı için karşılaştırılamadı', degerler);
+  }
+
+  var IHRACAT_ZORUNLU = [['sasi', 'Şasi (VIN)'], ['gtip', 'GTİP [18 09]'], ['faturaNo', 'Fatura no [N380]'], ['faturaTutar', 'Fatura tutarı'], ['brut', 'Brüt kg [18 04]'], ['net', 'Net kg [18 01]']];
+  function R_ihracatZorunlu(girdi) {
+    var B = 'İhracat beyannamesi (MRN) zorunlu alanlar', b = girdi.ihracat || {};
+    if (!dolu(girdi, 'ihracat')) return sonuc('MRN_ZORUNLU', B, dolu(girdi, 'atr') || dolu(girdi, 'mrn') ? 'DOGRULANAMADI' : 'UYGULANMAZ', '', 'İhracat beyannamesi henüz okunmadı; "Tümünü Yeniden Oku" ile okunur', []);
+    var degerler = topla(girdi, [['MRN', 'ihracat', 'mrnNo']].concat(IHRACAT_ZORUNLU.map(function (x) { return [x[1], 'ihracat', x[0]]; })));
+    var eksik = IHRACAT_ZORUNLU.filter(function (x) { return bos(deger(b[x[0]])); }).map(function (x) { return x[1]; });
+    if (eksik.length) return sonuc('MRN_ZORUNLU', B, 'KALDI', 'KRITIK', 'Okunamayan / boş alan: ' + eksik.join(', ') + '. Belgeye bakıp elle girin.', degerler);
+    return sonuc('MRN_ZORUNLU', B, 'GECTI', '', 'Altı alanın hepsi okundu', degerler);
+  }
+
+  function R_ihracatFaturaNo(girdi) {
+    var B = 'Fatura no: MRN [N380] = araç faturası';
+    var d = topla(girdi, [['MRN', 'ihracat', 'faturaNo'], ['MRN eşya tanımı', 'ihracat', 'faturaNoTanim'], ['Kart', 'arac', 'faturaNo'], ['Fatura belgesi', 'fatura', 'faturaNo']]);
+    var al = function (k) { return d.filter(function (x) { return x.kaynak === k; })[0]; };
+    var mrn = al('MRN'), tanim = al('MRN eşya tanımı'), kart = al('Kart'), belge = al('Fatura belgesi');
+    if (!dolu(girdi, 'ihracat')) return sonuc('MRN_FATURA_NO', B, 'UYGULANMAZ', '', 'İhracat beyannamesi okunmadı', d);
+    var ref = kart || belge;
+    if (!mrn || !ref) return sonuc('MRN_FATURA_NO', B, 'DOGRULANAMADI', '', !mrn ? 'MRN\'de fatura no okunamadı' : 'Kartta ve faturada fatura no yok', d);
+    var N = function (v) { return String(v).toUpperCase().replace(/\s+/g, ''); };
+    var sade = function (v) { return N(v).replace(/[^A-Z0-9]/g, ''); };
+    var bak = function (x, y) { return N(x) === N(y) ? 0 : (sade(x) === sade(y) || karsilastir(x, y, { tip: 'metin' }).sonuc !== 'FARKLI' ? 1 : 2); };
+    var s = bak(mrn.deger, ref.deger);
+    if (s === 2) return sonuc('MRN_FATURA_NO', B, 'KALDI', 'KRITIK', 'MRN\'de fatura no "' + mrn.deger + '", ' + (kart ? 'kartta' : 'faturada') + ' "' + ref.deger + '".', d);
+    if (s === 1) return sonuc('MRN_FATURA_NO', B, 'KALDI', 'UYARI', 'MRN "' + mrn.deger + '" ↔ ' + ref.kaynak + ' "' + ref.deger + '": yalnız ayırıcı / benzer karakter farkı, belgeye bakın.', d);
+    if (tanim && bak(tanim.deger, mrn.deger)) return sonuc('MRN_FATURA_NO', B, 'KALDI', 'UYARI', 'MRN\'in [N380] kutusunda "' + mrn.deger + '", eşya tanımında "' + tanim.deger + '" okundu; belgeye bakın.', d);
+    if (kart && belge && bak(belge.deger, kart.deger) === 2) return sonuc('MRN_FATURA_NO', B, 'KALDI', 'UYARI', 'MRN ve kart aynı ("' + kart.deger + '") ama klasördeki bir faturada "' + belge.deger + '" yazıyor; iptal / eski fatura olabilir.', d);
+    return sonuc('MRN_FATURA_NO', B, 'GECTI', '', 'Birebir aynı', d);
+  }
+
+  function R_ihracatTutar(girdi) {
+    var B = 'Fatura tutarı: MRN = araç faturası';
+    var d = topla(girdi, [['MRN', 'ihracat', 'faturaTutar'], ['Kart', 'arac', 'fatura'], ['Fatura belgesi', 'fatura', 'tutar']])
+      .map(function (x) { x.n = paraAyristir(x.deger); x.deger = x.n === null ? x.deger : paraYaz(x.n); return x; }).filter(function (x) { return x.n; });
+    var al = function (k) { return d.filter(function (x) { return x.kaynak === k; })[0]; };
+    var mrn = al('MRN'), kart = al('Kart'), belge = al('Fatura belgesi'), ref = kart || belge;
+    if (!dolu(girdi, 'ihracat')) return sonuc('MRN_TUTAR', B, 'UYGULANMAZ', '', 'İhracat beyannamesi okunmadı', d);
+    if (!mrn || !ref) return sonuc('MRN_TUTAR', B, 'DOGRULANAMADI', '', !mrn ? 'MRN\'de fatura tutarı okunamadı' : 'Kartta ve faturada tutar yok', d);
+    var fark = Math.abs(mrn.n - ref.n);
+    if (fark > 0.005) return sonuc('MRN_TUTAR', B, 'KALDI', 'KRITIK', 'MRN\'de ' + mrn.deger + ', ' + (kart ? 'kartta ' : 'faturada ') + ref.deger + ' (fark ' + paraYaz(fark) + ').', d);
+    if (kart && belge && Math.abs(kart.n - belge.n) > 0.005) return sonuc('MRN_TUTAR', B, 'KALDI', 'UYARI', 'MRN ve kart aynı (' + kart.deger + ') ama klasördeki bir faturada ' + belge.deger + ' okundu; kontrol edin.', d);
+    return sonuc('MRN_TUTAR', B, 'GECTI', '', 'Birebir aynı', d);
+  }
+
+  function R_ihracatKilo(girdi, ayar, brutKural) {
+    var B = 'Kilo: MRN brüt/net = A.TR = T2 = CoC';
+    var tum = topla(girdi, [['MRN brüt', 'ihracat', 'brut'], ['MRN net', 'ihracat', 'net'], ['A.TR brüt', 'atr', 'brut'], ['T2 (bu araç)', 'mrn', 'aracBrut'], ['CoC 13.2', 'coc', 'kutle132'], ['CoC 13', 'coc', 'kutle13']])
+      .map(function (x) { x.deger = kgAyristir(x.deger); return x; }).filter(function (x) { return x.deger !== null; });
+    var v = {}; tum.forEach(function (x) { v[x.kaynak] = x.deger; });
+    var br = v['MRN brüt'], net = v['MRN net'], atr = v['A.TR brüt'], t2 = v['T2 (bu araç)'], coc = v['CoC 13.2'] !== undefined ? v['CoC 13.2'] : v['CoC 13'];
+    if (!dolu(girdi, 'ihracat')) return sonuc('MRN_KILO', B, 'UYGULANMAZ', '', 'İhracat beyannamesi okunmadı', tum);
+    if (br === undefined) return sonuc('MRN_KILO', B, 'DOGRULANAMADI', '', 'MRN\'de brüt ağırlık okunamadı', tum);
+    var kirmizi = [], sari = [], tol = ayar.brutToleransKg, ar = ayar.ihracatKiloAralik || [500, 4500];
+    var g = gtip8(deger((girdi.ihracat || {}).gtip)) || gtip8(deger((girdi.arac || {}).gtip));
+    if (g.slice(0, 4) === '8703' && (br < ar[0] || br > ar[1])) kirmizi.push('MRN brüt ' + br + ' kg binek araç için hatalı görünüyor (' + ar[0] + '–' + ar[1] + ' kg beklenir)');
+    if (net !== undefined && net > br) kirmizi.push('MRN net ' + net + ' kg, brüt ' + br + ' kg\'dan büyük');
+    // A.TR farkı "Brüt kilo" satırında zaten kırmızıysa burada ikinci kez kilitlemez
+    if (atr !== undefined && !cokAracli(girdi, 'atr') && Math.abs(atr - br) > tol && !(brutKural && brutKural.durum === 'KALDI')) kirmizi.push('MRN brüt ' + br + ' kg, A.TR ' + atr + ' kg');
+    if (t2 !== undefined && Math.abs(t2 - br) > tol) kirmizi.push('MRN brüt ' + br + ' kg, T2 kaleminde ' + t2 + ' kg');
+    if (coc !== undefined && br < coc - ayar.cocKutlePayiKg) kirmizi.push('MRN brüt ' + br + ' kg, CoC kütlesi ' + coc + ' kg\'dan ' + Math.round(coc - br) + ' kg az');
+    else if (coc !== undefined && br > coc + ayar.ihracatCocFazlaKg) sari.push('MRN brüt ' + br + ' kg, CoC kütlesi ' + coc + ' kg\'dan ' + Math.round(br - coc) + ' kg fazla');
+    if (kirmizi.length) return sonuc('MRN_KILO', B, 'KALDI', 'KRITIK', kirmizi.concat(sari).join('; ') + '.', tum);
+    if (sari.length) return sonuc('MRN_KILO', B, 'KALDI', 'UYARI', sari.join('; ') + '; kontrol edin.', tum);
+    var eksik = [atr === undefined ? 'A.TR' : '', coc === undefined ? 'CoC' : ''].filter(Boolean);
+    return sonuc('MRN_KILO', B, eksik.length ? 'DOGRULANAMADI' : 'GECTI', '', 'Okunan ağırlıklar tutarlı' + (eksik.length ? '; okunamayan: ' + eksik.join(', ') : ''), tum);
+  }
+
   // Belge birden çok aracı kapsıyorsa (ordino "2-ADET", CMR "3x PKW") araç bazında eşitlik aranmaz
   function cokAracli(girdi, belge) {
     var b = girdi[belge];
@@ -588,13 +724,23 @@
     });
     // Alan bazında: Özet beyanda (okunan ya da elle) olan alan önce, yoksa MRN belgesindeki
     var ozet = {};
-    [ea.mrn || {}, ea.ozet || {}].forEach(function (b) { Object.keys(b).forEach(function (k) { if (!bos(deger(b[k]))) ozet[k] = b[k]; }); });
+    // İhracat beyannamesi tek aracındır; T2 toplamı birden çok aracı kapsayabilir → kap / brüt / araç sayısı ihracattan, birlikte
+    var transit = {}, ihr = {}, ihrVar = Object.keys(ea.ihracat || {}).length > 0 || !bos(arac.ihracatSasi);
+    Object.keys(ea.ihracat || {}).forEach(function (k) { ihr[k] = ea.ihracat[k]; });
+    // Portal OCR'ının okuyamadığı alan, evrak ajanının aynı beyannameden okuduğu değerle tamamlanır (yalnız ajan yeni kuralla okuduysa)
+    if (ihrVar) [['mrnNo', 'ihracatMrn'], ['sasi', 'ihracatSasi'], ['gtip', 'ihracatEsyaKodu'], ['faturaNo', 'ihracatFaturaNo'], ['faturaTutar', 'ihracatTutar'], ['brut', 'ihracatBrut'], ['net', 'ihracatNet']].forEach(function (x) {
+      if (!bos(arac[x[1]]) && bos(deger(ihr[x[0]]))) ihr[x[0]] = { deger: arac[x[1]], ham: String(arac[x[1]]), guven: 'orta', kaynak: { dosyaId: '', ad: 'Evrak ajanı' } };
+    });
+    Object.keys(ea.mrn || {}).forEach(function (k) { transit[k] = ea.mrn[k]; });
+    if (!bos(deger(ihr.brut))) { delete transit.brut; delete transit.aracSayisi; if (kapAyristir(deger((ea.mrn || {}).kap)) > 1) delete transit.kap; }
+    [transit, ihr, ea.ozet || {}].forEach(function (b) { Object.keys(b).forEach(function (k) { if (!bos(deger(b[k]))) ozet[k] = b[k]; }); });
     var cmr = {};
     Object.keys(ea.cmr || {}).forEach(function (k) { cmr[k] = ea.cmr[k]; });
     return {
       arac: { sasi: arac.sasi || '', mensei: mensei !== undefined ? mensei : (arac.mensei || ''), model: arac.model || '', marka: arac.marka || '',
         gtip: arac.gtip || (arac.tseSablon || {})['tse-gtipNo'] || '', yakit: (arac.tseSablon || {})['tse-yakitTuru'] || '',
-        tseMarka: (arac.tseSablon || {})['tse-marka'] || '' },
+        tseMarka: (arac.tseSablon || {})['tse-marka'] || '', faturaNo: arac.faturaNo || '', fatura: arac.fatura || '' },
+      ihracat: ihr, mrn: ea.mrn || {},
       fatura: ea.fatura || {}, atr: ea.atr || {}, cmr: cmr, ozet: ozet, ordino: ea.ordino || {},
       coc: ea.coc || {}, ulm: ea.ulm || {}
     };
@@ -653,11 +799,18 @@
   function denetle(girdi, ayarlar, bag) {
     girdi = girdi || {};
     var ayar = birlestirAyar(ayarlar);
+    var brutKural = R_brut(girdi, ayar);
     var sonuclar = [
+      R_belgeGtip(girdi),
+      R_ihracatZorunlu(girdi),
+      R_ihracatFaturaNo(girdi),
+      R_ihracatTutar(girdi),
+      R_ihracatKilo(girdi, ayar, brutKural),
       R_sasiBicim(girdi, ayar),
       R_kontrolHanesi(girdi, ayar),
-      kimlikKurali('SASI_ESLESME', 'Şasi: Kart = Fatura = CoC 0.10 = ULM = A.TR', girdi,
-        [['Kart', 'arac', 'sasi'], ['Fatura', 'fatura', 'sasi'], ['CoC 0.10', 'coc', 'sasi'], ['ULM', 'ulm', 'sasi'], ['A.TR', 'atr', 'sasi', 'ops']], 'sasi', ayar),
+      kimlikKurali('SASI_ESLESME', 'Şasi: Kart = Fatura = CoC 0.10 = ULM = A.TR = MRN = T2', girdi,
+        [['Kart', 'arac', 'sasi'], ['Fatura', 'fatura', 'sasi'], ['CoC 0.10', 'coc', 'sasi'], ['ULM', 'ulm', 'sasi'], ['A.TR', 'atr', 'sasi', 'ops'],
+          ['İhracat beyannamesi (MRN)', 'ihracat', 'sasi', 'ops'], ['T1/T2', 'mrn', 'sasi', 'ops']], 'sasi', ayar),
       R_montajHanesi(girdi, ayar),
       kimlikKurali('TVV', 'Tip/Varyant/Versiyon: CoC 0.2 = ULM', girdi, [['CoC 0.2', 'coc', 'tvv'], ['ULM', 'ulm', 'tvv']], 'metin', ayar),
       R_motorNo(girdi, ayar),
@@ -665,7 +818,7 @@
       R_motorKodNo(girdi),
       R_mense(girdi, ayar, bag),
       R_kapAdedi(girdi),
-      R_brut(girdi, ayar),
+      brutKural,
       R_cmrCoc(girdi, ayar),
       R_gtipYakit(girdi),
       R_marka(girdi)
@@ -686,9 +839,11 @@
     if (k.length !== 17 || !/[IOQℓ]/.test(k)) return '';
     return k.replace(/[Iℓ]/g, '1').replace(/[OQ]/g, '0');
   }
-  var BELGE_AD = { fatura: 'Fatura', atr: 'A.TR', coc: 'CoC', ulm: 'ULM', cmr: 'CMR', ozet: 'Özet beyan / MRN' };
+  var BELGE_AD = { fatura: 'Fatura', atr: 'A.TR', coc: 'CoC', ulm: 'ULM', cmr: 'CMR', ozet: 'Özet beyan / MRN', ihracat: 'İhracat beyannamesi (MRN)', mrn: 'T1/T2' };
   // Satır içi elle giriş yapılabilecek alanlar (kural → [belge, alan, etiket, tip])
   var ELLE_ALANLAR = {
+    MRN_ZORUNLU: [['ihracat', 'sasi', 'MRN şasi', 'sasi'], ['ihracat', 'gtip', 'MRN GTİP (8 hane)', 'gtip'], ['ihracat', 'faturaNo', 'MRN fatura no [N380]', 'metin'],
+      ['ihracat', 'faturaTutar', 'MRN fatura tutarı (EUR)', 'tutar'], ['ihracat', 'brut', 'MRN brüt kg', 'kg'], ['ihracat', 'net', 'MRN net kg', 'kg']],
     SASI_ESLESME: [['coc', 'sasi', 'CoC 0.10 şasi', 'sasi'], ['ulm', 'sasi', 'ULM şasi', 'sasi']],
     MONTAJ_HANESI: [['coc', 'sasi', 'CoC 0.10 şasi', 'sasi'], ['ulm', 'sasi', 'ULM şasi', 'sasi']],
     TVV: [['coc', 'tvv', 'CoC 0.2 Tip/Varyant/Versiyon', 'metin'], ['ulm', 'tvv', 'ULM Tip/Varyant/Versiyon', 'metin']],
@@ -704,13 +859,16 @@
     var s = String(metin == null ? '' : metin).trim();
     if (!s) return null;
     if (tip === 'kg') { var k = kgAyristir(s); return k !== null && k > 0 && k < 100000 ? k : null; }
+    if (tip === 'gtip') { var g = s.replace(/\D/g, ''); return /^87\d{6}/.test(g) ? g.slice(0, 8) : null; }
+    if (tip === 'tutar') { var t = paraAyristir(s); return t !== null && t > 0 ? t : null; }
     if (tip === 'adet') { var a = kapAyristir(s); return a !== null && a > 0 && a < 1000 ? a : null; }
     if (tip === 'sasi') { var v = kanonik(s, 'sasi').replace(/ℓ/g, 'L'); return v.length === 17 ? v : null; }
     if (tip === 'ulke') return ulkeNormalize(s) || s.toLocaleUpperCase('tr');
     return s.slice(0, 80);
   }
   var KIMLIK_KURALLARI = { SASI_BICIM: 1, KONTROL_HANESI: 1 };
-  var KISMI_UYGUN = { SASI_ESLESME: 1, MONTAJ_HANESI: 1, KAP_ADEDI: 1, BRUT_KILO: 1 };
+  var KISMI_UYGUN = { SASI_ESLESME: 1, MONTAJ_HANESI: 1, KAP_ADEDI: 1, BRUT_KILO: 1, MRN_KILO: 1 };
+  var KIRMIZI_ETIKET = { BELGE_GTIP: 'KRİTİK GTİP HATASI', MRN_ZORUNLU: 'MRN EKSİK ALAN' };
 
   // Panel: ham rapor + I/O/Q düzeltilmiş rapor. Ham'da kalıp düzeltilmişte geçen kural = OCR şüphesi (sarı, tek tık);
   // ikisinde de kalan KRİTİK = EVRAK KIYAS ÇELİŞKİSİ (kırmızı; mesaj düzeltilmiş rapordan → kalan gerçek fark).
@@ -721,7 +879,7 @@
     var ayar = birlestirAyar(ayarlar);
     var kart = kanonik(deger((girdi && girdi.arac || {}).sasi), 'sasi');
     var kartGecerli = kart.length === 17 && !/[IOQℓ]/.test(kart);
-    ['fatura', 'atr', 'coc', 'ulm'].forEach(function (b) {
+    ['fatura', 'atr', 'coc', 'ulm', 'ihracat', 'mrn'].forEach(function (b) {
       var x = duz[b] && duz[b].sasi, v = deger(x);
       if (bos(v)) return;
       var k = kanonik(v, 'sasi'), yeni = '', neden = '';
@@ -752,7 +910,7 @@
           satir.mesaj = s.mesaj + ' — OCR önerisi kabul edilince çelişki kalmıyor';
         } else {
           satir.renk = 'kirmizi'; satir.kategori = 'KRITIK_CELISKI';
-          satir.etiket = KIMLIK_KURALLARI[s.id] ? 'ŞASİ HATASI' : (s.id === 'GTIP_YAKIT' ? 'GTİP–YAKIT ÇELİŞKİSİ' : 'EVRAK KIYAS ÇELİŞKİSİ');
+          satir.etiket = KIRMIZI_ETIKET[s.id] || (KIMLIK_KURALLARI[s.id] ? 'ŞASİ HATASI' : (s.id === 'GTIP_YAKIT' ? 'GTİP–YAKIT ÇELİŞKİSİ' : 'EVRAK KIYAS ÇELİŞKİSİ'));
           satir.mesaj = d.mesaj; satir.degerler = d.degerler; satir.parmakIzi = d.parmakIzi;
           if (oneriler.length && d.mesaj !== s.mesaj) satir.not = 'OCR düzeltmesinden sonra kalan fark gösteriliyor';
         }
@@ -765,7 +923,7 @@
       }
       else if (s.durum === 'DOGRULANAMADI') { satir.renk = 'sari'; satir.kategori = 'DOGRULANAMADI'; satir.etiket = 'DOĞRULANAMADI'; }
       else { satir.renk = 'gri'; satir.kategori = 'UYGULANMAZ'; satir.etiket = 'UYGULANMAZ'; }
-      if ((satir.renk !== 'yesil' || satir.kismi) && ELLE_ALANLAR[s.id]) {
+      if ((satir.renk !== 'yesil' || satir.kismi) && ELLE_ALANLAR[s.id] && !(s.id === 'MRN_ZORUNLU' && s.durum !== 'KALDI')) {
         var bosAlanlar = ELLE_ALANLAR[s.id].filter(function (e) {
           var anahtar = e[0] + '.' + e[1];
           if (gosterilen[anahtar] || (girdi[e[0]] && !bos(deger(girdi[e[0]][e[1]])))) return false;
@@ -840,6 +998,8 @@
     sasiIncele: sasiIncele,
     kontrolHanesiHesapla: kontrolHanesiHesapla,
     kgAyristir: kgAyristir,
+    paraAyristir: paraAyristir,
+    kullanilmisGtip: kullanilmisGtip,
     kapAyristir: kapAyristir,
     tarihSil: tarihSil,
     tarihtenKap: tarihtenKap,

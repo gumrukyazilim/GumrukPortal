@@ -21,7 +21,7 @@
 })(typeof window !== 'undefined' ? window : this, function (DM) {
   'use strict';
 
-  var SURUM = '2026-12-23-c3';
+  var SURUM = '2026-12-23-c4';
   var GUVEN_PUAN = { yuksek: 3, orta: 2, dusuk: 1 };
 
   function U(s) { return String(s == null ? '' : s).toLocaleUpperCase('tr').replace(/İ/g, 'I'); }
@@ -33,7 +33,9 @@
   // ── Belge bölme ──────────────────────────────────────────────────────
   var ISARET = [
     ['cmr', /INTERNATIONAL CONSIGNMENT NOTE|ULUSLARARASI HAMULE SENED|INTERNATIONALER FRACHTBRIEF|LETTRE DE VOITURE INTERNATIONAL/],
-    ['mrn', /VERSANDBEGLEITDOKUMENT|TRANSIT[- ]?BEGLEITDOKUMENT|TRANSIT ACCOMPANYING|TRANSIT REFAKAT|AUSFUHRBEGLEITDOKUMENT|EXPORT ACCOMPANYING/],
+    // mrn = transit (T1/T2); ihracat = ihracat beyannamesi (Ausfuhrbegleitdokument). İlk harfi düşen OCR da tanınır.
+    ['mrn', /ERSANDBEGLEITDOK|TRANSIT[- ]?BEGLEITDOKUMENT|TRANSIT ACCOMPANYING|TRANSIT REFAKAT/],
+    ['ihracat', /A[UN]S[FP]UHRBEGLEITDOK|EXPORT ACCOMPANYING|CDS EXPORT/],
     ['ordino', /TA[SŞ]IMA SENET NO|AMBARA G[I]R[I][SŞ] TAR[I]H|\bORD[I]NO\b/],
     ['ozet', /G[I]R[I][SŞ] [OÖ]ZET BEYAN|[OÖ]ZET BEYAN (?:FORMU|NO\b|NUMARASI)/],
     ['atr', /WARENVERKEHRSBESCHEINIGUNG|MOVEMENT CERTIFICATE|DOLA[SŞ]IM BELGES/],
@@ -41,9 +43,12 @@
     ['ulm', /M[UÜ]NFER[I]T [I]THAL ARA[CÇ]|ULM-03-FR/],
     ['fatura', /\bRECHNUNG\b|COMMERCIAL INVOICE|\bINVOICE\b/]
   ];
-  var IPUCU_TUR = { atr: 'atr', coc: 'coc', fatura: 'fatura', rapor: 'ulm', mrn: 'mrn', tse: '', navlun: '' };
+  var IPUCU_TUR = { atr: 'atr', coc: 'coc', fatura: 'fatura', rapor: 'ulm', mrn: 'mrn', ihracat: 'ihracat', tse: '', navlun: '' };
+  var IHRACAT_DOSYA = /[I]HRACAT[ _\-]*(?:BEYAN|ABD|EAD|MRN|\.PDF)|AUSFUHR|EXPORT[ _\-]*(?:DECL|ACC|MRN)/;
+  // Gümrük beyan formunun kendi sayfası ("In Rechnung gestellter Gesamtbetrag" kutusu yüzünden fatura sanılmasın)
+  var BEYAN_FORMU = /ART DER ANMELDUNG|AUS[FP]UHRZOLLSTELLE|WARENN?UMMER|ROHMASSE/;
 
-  function belgeleriBol(metin, ipucu) {
+  function belgeleriBol(metin, ipucu, dosyaAdi) {
     var t = String(metin || ''), M = U(t);
     var bulunan = [];
     ISARET.forEach(function (x) {
@@ -53,6 +58,7 @@
     });
     if (!bulunan.length) {
       var tur = IPUCU_TUR[ipucu] !== undefined ? IPUCU_TUR[ipucu] : '';
+      if ((!tur || tur === 'mrn' || tur === 'fatura') && IHRACAT_DOSYA.test(U(dosyaAdi))) tur = 'ihracat';
       if (!tur && ISARET[ISARET.length - 1][1].test(M)) tur = 'fatura';
       return tur ? [{ tur: tur, metin: t }] : [];
     }
@@ -63,7 +69,7 @@
     });
     // Noter tasdikli fatura + ihracat belgesi: ilk işaretten önceki kısım faturaysa ayrı belge
     var on = M.slice(0, bulunan[0].i);
-    if (bulunan[0].i > 200 && ISARET[ISARET.length - 1][1].test(on)) {
+    if (bulunan[0].i > 200 && ISARET[ISARET.length - 1][1].test(on) && !BEYAN_FORMU.test(on)) {
       parcalar[0].metin = t.slice(bulunan[0].i, parcalar.length > 1 ? bulunan[1].i : t.length);
       parcalar.unshift({ tur: 'fatura', metin: t.slice(0, bulunan[0].i) });
     }
@@ -178,6 +184,120 @@
     return sonuc;
   }
 
+  // ── Fatura no / tutar / GTİP (ihracat beyannamesi, T2, A.TR, araç faturası) ──────────────
+  var TUTAR_DESEN = '(\\d{1,3}(?:[.,\' ]\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?)';
+  // "116.180,00" · "535.000,-" · "102000" · "215000.00" → sayı
+  function paraOku(s) {
+    var n = DM.paraAyristir(s);
+    return n !== null && n >= 500 && n <= 5000000 ? n : null;
+  }
+  var TARIH_GIBI = /^\d{1,2}[.\/\-]\d{1,2}[.\/\-]\d{2,4}$/;
+  function faturaNoTemiz(s) {
+    var v = String(s || '').replace(/^[\s:#]+/, '').replace(/[\/\-.,;:]+$/, '');
+    return /\d/.test(v) && v.length <= 30 && !TARIH_GIBI.test(v) ? v : '';
+  }
+  // "[N380] 2026/12-8330" · "N380/2026-11-033//" · "Z|380|MCAMAS-03"
+  function n380Bul(M) {
+    var re = /(?:\bN\s?380\s*[\])}]?|\bZ\|380)[\s|\/:]*([A-Z0-9][A-Z0-9\/\-.]*)(?:[ ]+([A-Z0-9\/\-.]*\d[A-Z0-9\/\-.]*))?/g, m;
+    while ((m = re.exec(M))) {
+      var v = faturaNoTemiz(m[1]) || (m[2] ? faturaNoTemiz(m[1] + ' ' + m[2]) : ''); // "RE 1234"
+      if (v) return { v: v, ham: kes(M, m.index, 50) };
+    }
+    return null;
+  }
+  function faturaNoEtiket(M) {
+    var re = /(?:INVOICE|RECHNUNGS?|FATURA|FACTURE|FATTURA)[ \t\-]*(?:NO|NR|NUMBER|NUMMER|N°|#)\.?[ \t]*[:#]?\s*([A-Z0-9][A-Z0-9\/\-.]*)/g, m;
+    while ((m = re.exec(M))) { var v = faturaNoTemiz(m[1]); if (v) return { v: v, ham: kes(M, m.index, 60) }; }
+    return null;
+  }
+  function etiketliTutar(M, etiket) {
+    var re = new RegExp('(?:' + etiket + ')[^\\d\\n]{0,25}(?:\\n\\s*)?(?:€|EUR)?\\s*' + TUTAR_DESEN + '(?!\\d|[.,]\\d)', 'g'), m;
+    while ((m = re.exec(M))) { var n = paraOku(m[1]); if (n !== null) return { v: n, ham: kes(M, m.index, 70) }; }
+    return null;
+  }
+  function eurTutar(M) {
+    var re = new RegExp('(?:^|[^\\d.,])' + TUTAR_DESEN + '(?:,-|,–)?\\s*(?:€|EUR\\b)', 'g'), m, bul = [];
+    while ((m = re.exec(M))) { var n = paraOku(m[1]); if (n !== null && bul.every(function (x) { return x.v !== n; })) bul.push({ v: n, ham: kes(M, m.index, 40) }); }
+    return bul.length === 1 ? bul[0] : null; // birden çok farklı EUR tutarı varsa tahmin edilmez
+  }
+  // 8 haneli araç GTİP'i: "87038090", "8703 80 90", "870333 19", "8703.80.90"
+  function gtipleri(M) {
+    var re = /(^|[^\d.,\/\-])(87(?:0[1-5]|11|16)[ .]?\d{2}[ .]?\d{2})(?![\d,])/g, m, l = [];
+    while ((m = re.exec(M))) l.push({ v: m[2].replace(/\D/g, ''), i: m.index + m[1].length, son: m.index + m[0].length });
+    return l;
+  }
+  function tanimOku(d) {
+    var r = {};
+    var n = d.match(/(?:^|[^A-ZÄÖÜ])(NEU(?:ER|ES|EN|E|WAGEN|FAHRZEUG)?|NEW|NEUF)(?![A-ZÄÖÜ])|(?:^|[^А-Я])НОВ(?![А-Я])/), g = d.match(/GEBRAUCHT\w*|\bUSED\b|УПОТРЕБЯВАН(?=[^А-Я])/);
+    if (g && !/НЕУПОТРЕБЯВАН/.test(d)) r.durum = alan('KULLANILMIS', kes(d, g.index, 40), 'orta');
+    else if (n) r.durum = alan('YENI', kes(d, n.index, 40), 'yuksek');
+    var e = /ELE[KC]TRO|ELECTRIC/.test(d), b = /BENZIN|PETROL|FREMDZ[UÜ]NDUNG/.test(d), z = /DIESEL|SELBSTZ[UÜ]NDUNG/.test(d);
+    var y = /HYBRID|PLUG-?IN/.test(d) || (e && (b || z)) ? 'Hibrit' : (e ? 'Elektrikli' : (z ? 'Dizel' : (b ? 'Benzin' : '')));
+    if (y) r.yakit = alan(y, 'eşya tanımı', 'orta');
+    return r;
+  }
+  // Kalemdeki ağırlıklar: tek başına duran sayılar. İki kez geçen değer kesin (Rohmasse = Eigenmasse); "4099" rejim kodudur.
+  function kalemKilo(p, ondalikSart) {
+    var temiz = p.replace(/[\[(|]?\b(?:Y\d{3}|\d[A-Z]{3}|N\d{3}|C\d{3})[\])]?[\/ ]*[\d.,]*/g, ' ');
+    var l = temiz.split(/\s+/).filter(function (x) { return /^\d+(?:[.,]\d+)*$/.test(x); }).map(function (x) { return { h: x, n: DM.kgAyristir(x) }; })
+      .filter(function (x) { return x.n !== null && x.n >= 400 && x.n <= 9999 && x.h !== '4099' && x.h !== '1000' && (!ondalikSart || /[.,]\d{3,}$/.test(x.h)); });
+    var cift = l.find(function (x, i) { return l.some(function (y, k) { return k > i && y.n === x.n; }); });
+    if (cift) return { brut: alan(cift.n, cift.h + ' (iki kez)', 'yuksek'), net: alan(cift.n, cift.h + ' (iki kez)', 'yuksek') };
+    l = l.filter(function (x) { return !(/^\d{4}$/.test(x.h) && x.n >= 2015 && x.n <= 2035); }); // yıl olabilir
+    if (l.length === 2 && Math.abs(l[0].n - l[1].n) / Math.max(l[0].n, l[1].n) <= 0.2)
+      return { brut: alan(Math.max(l[0].n, l[1].n), l[0].h + ' / ' + l[1].h, 'orta'), net: alan(Math.min(l[0].n, l[1].n), l[0].h + ' / ' + l[1].h, 'orta') };
+    return l.length === 1 ? { brut: alan(l[0].n, l[0].h, 'orta') } : {};
+  }
+  // Beyannamede aracın kendi kalemi: şasiden başlar, başka bir aracın şasisinde biter (T2 birden çok araç taşır)
+  function kalemBul(M, refSasi) {
+    var s = sasiBul(M, refSasi).sasi;
+    if (!s) return null;
+    var re = /\b[A-Z0-9]{17}\b/g, m, hep = [];
+    while ((m = re.exec(M))) if (/\d/.test(m[0]) && /[A-Z]/.test(m[0]) && !/^[A-Z]{2}\d{15}$/.test(m[0])) hep.push({ v: m[0], i: m.index });
+    var ayni = hep.filter(function (x) { return hamming(x.v, s) <= 6; }), baska = hep.filter(function (x) { return hamming(x.v, s) > 6; });
+    if (!ayni.length) return null;
+    var g = gtipleri(M), sec = null;
+    ayni.forEach(function (x) {
+      var son = baska.map(function (b) { return b.i; }).filter(function (i) { return i > x.i; })[0] || M.length;
+      if (g.some(function (k) { return k.i > x.i && k.i < son; }) || !sec) sec = { i: x.i, son: son };
+    });
+    var on = Math.max(0, sec.i - 400);
+    baska.forEach(function (b) { if (b.i < sec.i) on = Math.max(on, b.i + 17); });
+    g.forEach(function (k) { if (k.i < sec.i) on = Math.max(on, k.son); });
+    return { tanim: M.slice(on, sec.i), kalem: M.slice(sec.i, sec.son), tekArac: !baska.length };
+  }
+  function kalemAlanlari(M, refSasi) {
+    var a = {}, k = kalemBul(M, refSasi);
+    if (!k) return { a: a, k: null };
+    var g = gtipleri(k.kalem)[0], tum = gtipleri(M);
+    if (!g && k.tekArac && tum.length && tum.every(function (x) { return x.v === tum[0].v; })) a.gtip = alan(tum[0].v, tum[0].v, 'orta');
+    if (g) a.gtip = alan(g.v, kes(k.kalem, g.i, 12), 'yuksek');
+    var kilo = kalemKilo(g ? k.kalem.slice(g.son) : k.kalem);
+    if (!kilo.brut && k.tekArac) kilo = kalemKilo(M, true);
+    if (kilo.brut) a.brut = kilo.brut;
+    if (kilo.net) a.net = kilo.net;
+    var t = tanimOku(k.tanim + ' ' + k.kalem.slice(0, 160));
+    if (t.durum) a.durum = t.durum;
+    if (t.yakit) a.yakit = t.yakit;
+    return { a: a, k: k };
+  }
+  // MRN kontrol hanesi (ISO 6346 yöntemi): OCR'ın bozduğu "28DE80010231998480" ile doğru "26DE800102319984B0" ayrılır
+  function mrnGecerli(v) {
+    var t = 0;
+    for (var i = 0; i < 17; i++) {
+      var c = v.charCodeAt(i), n = c < 58 ? c - 48 : 10 + (c - 65) + Math.floor((c - 65 + 9) / 10);
+      t += n * Math.pow(2, i);
+    }
+    return String(t % 11 % 10) === v[17];
+  }
+  function mrnNoBul(M, dosyaAdi) {
+    var l = (M + ' ' + U(dosyaAdi).replace(/[^A-Z0-9]+/g, ' ')).match(/\b\d{2}[A-Z]{2}[A-Z0-9]{14}\b/g) || [];
+    var b = M.match(/MRN\s*:?\s*(\d{2}[A-Z]{2}(?: [A-Z0-9]{4}){3} [A-Z0-9]{2})\b/);
+    if (b) l.push(b[1].replace(/ /g, ''));
+    var iyi = l.find(mrnGecerli);
+    return iyi ? alan(iyi, iyi, 'yuksek') : (l[0] ? alan(l[0], l[0], 'orta') : null);
+  }
+
   // ── Belge türüne göre alanlar ─────────────────────────────────────────
   var BRUT_ETIKET = /ROHMA\w*|GROSS (?:WEIGHT|MASS)|BRUTTO\s*GEWICHT|BRUTTOMASSE|BR[UÜ]T (?:A[GĞ]IRLIK|K[UÜ]TLE)|E[SŞ]YANIN K[I]LOSU|MASSE BRUTE|POIDS BRUT/;
 
@@ -187,7 +307,23 @@
     var k = kapAdetDesen(t);
     if (!k) { var sb = sasiBul(t, ''); if (sb.sayi) k = alan(sb.sayi, 'kap adedi yazmıyor; şasi sayısından (' + sb.sayi + ')', 'dusuk'); }
     if (k) a.kap = k;
-    var b = brutBul(t, BRUT_ETIKET); if (b) a.brut = b;
+    // 14. kutudan sonrası matbu açıklama metnidir ("8703…" / "kg" örneği okunmaz)
+    var form = t.slice(0, (function (i) { return i < 0 ? t.length : i; })(U(t).search(/ERL[AÄ]UTERUNGEN ZUR|EXPLANATORY NOTES|BELGES[I]N[I]N DOLDURULMASI/)));
+    var b = brutBul(t, BRUT_ETIKET);
+    if (!b || b.guven !== 'yuksek') { // Birimi yazan tek değer ("3130kg"), etiketin yanındaki birimsiz sayıdan (mühür "940") üstündür
+      var kgler = [], km, kr = /(?:^|[^\d.,])(\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d{3,5}(?:[.,]\d{1,3})?)\s*KG\b/g;
+      while ((km = kr.exec(U(form)))) { var kn = DM.kgAyristir(km[1]); if (kn !== null && kn >= 300 && kn <= 80000 && kgler.indexOf(kn) < 0) kgler.push(kn); }
+      if (kgler.length === 1) b = alan(kgler[0], kgler[0] + ' kg (etiketten uzak)', 'orta');
+    }
+    if (b) a.brut = b;
+    var F = U(form), no = F.match(/A\.?\s?TR\.?\s*(?:N[RO°º]|№)\.?\s*[:.]?\s*([A-Z]{1,2}\s?\d{5,8})\b/);
+    if (no) a.atrNo = alan(no[1].replace(/\s/g, ''), no[0], 'yuksek');
+    var g = gtipleri(F)[0]; if (g) a.gtip = alan(g.v, g.v, 'orta'); // A.TR'de GTİP zorunlu değildir: yoksa uyarı çıkmaz
+    if (s) {
+      var kal = kalemBul(F, sec.refSasi), tn = kal ? tanimOku(kal.tanim + ' ' + kal.kalem.slice(0, 160)) : {};
+      if (tn.durum) a.durum = tn.durum;
+      if (tn.yakit) a.yakit = tn.yakit;
+    }
     return a;
   }
   function cmrAlanlari(t, sec) {
@@ -199,11 +335,38 @@
   }
   function mrnAlanlari(t, sec) {
     var a = {};
-    var m = U(t).match(/\b(\d{2}[A-Z]{2}[A-Z0-9]{13}\d)\b/); if (m) a.mrnNo = alan(m[1], m[1], 'orta');
+    var M = U(t), m = mrnNoBul(M); if (m) a.mrnNo = m;
     var k = kapEtiket(t, /PACKST(?:[UÜ]CKE)?\.?\s*INSG(?:ESAMT|ES)?\.?|TOTAL NUMBER OF PACKAGES|TOPLAM KAP SAYISI/);
     if (k) { a.kap = k; if (k.deger > 1) a.aracSayisi = alan(k.deger, k.ham, k.guven); }
     var b = brutBul(t, /GESAMTROHMA\w*|ROHMA\w*|TOTAL GROSS MASS|GROSS MASS|BR[UÜ]T K[UÜ]TLE/); if (b) a.brut = b;
     var s = sasiAlani(t, sec.refSasi); if (s) a.sasi = s;
+    // T1/T2'deki aracın kendi kalemi: GTİP ve ağırlık (gönderinin toplamı değil). Kalemdeki fatura no yalnız başka belgelerle karışmasın diye alınmaz.
+    var k = kalemAlanlari(M, sec.refSasi).a;
+    if (k.gtip) a.gtip = k.gtip;
+    if (k.brut && k.brut.guven === 'yuksek') a.aracBrut = k.brut;
+    if (k.durum) a.durum = k.durum;
+    if (k.yakit) a.yakit = k.yakit;
+    return a;
+  }
+  // İhracat beyannamesi (Ausfuhrbegleitdokument / EAD): şasi, GTİP [18 09], fatura no [N380], fatura tutarı, brüt [18 04], net [18 01]
+  function ihracatAlanlari(t, sec) {
+    var M = U(t), r = kalemAlanlari(M, sec.refSasi), a = r.a, k = r.k;
+    var m = mrnNoBul(M, sec.dosya && sec.dosya.ad); if (m) a.mrnNo = m;
+    var s = sasiAlani(t, sec.refSasi); if (s) a.sasi = s;
+    var kap = kapEtiket(t, /PACKST(?:[UÜ]CKE)?\.?\s*INSG(?:ESAMT|ES)?\.?|TOTAL NUMBER OF PACKAGES|TOTAL PACKAGES/);
+    if (kap) { a.kap = kap; if (kap.deger > 1) a.aracSayisi = alan(kap.deger, kap.ham, kap.guven); }
+    if (!a.brut) { var b = brutBul(t, /GESAMTROHMA\w*|ROHMA\w*|TOTAL GROSS MASS|GROSS MASS/); if (b) a.brut = b; }
+    if (!a.net) { var n = brutBul(t, /EIGENMA\w*|NET MASS/); if (n) a.net = n; }
+    // Bulgar formunda N380 satırı bölünerek okunuyor: tahmin edilmez, elle girilir
+    var kiril = /ИЗНОС|СТОКИ/.test(M), P = k ? k.tanim + ' ' + k.kalem : M;
+    if (!kiril) {
+      var f1 = n380Bul(k ? k.kalem : M) || (!k || k.tekArac ? n380Bul(M) : null), f2 = faturaNoEtiket(P);
+      if (f1 || f2) a.faturaNo = alan((f1 || f2).v, (f1 || f2).ham, f1 && f2 && f1.v === f2.v ? 'yuksek' : 'orta');
+      if (f1 && f2 && f1.v !== f2.v) a.faturaNoTanim = alan(f2.v, f2.ham, 'orta');
+    }
+    var et = etiketliTutar(P, 'RECHNUNGS(?:SUMME|PREIS|BETRAG|WERT)|WARENWERT|KAUFPREIS|INVOICE (?:TOTAL|AMOUNT|VALUE)') || eurTutar(P);
+    if (!et && (!k || k.tekArac)) et = etiketliTutar(M, 'INVOICE TOTAL(?: \\[[\\d\\/]+\\])*|\\[?14 ?06\\]?') || eurTutar(M);
+    if (et) a.faturaTutar = alan(et.v, et.ham, 'yuksek');
     return a;
   }
   function ordinoAlanlari(t) {
@@ -266,16 +429,22 @@
     var s = sasiAlani(t, sec.refSasi); if (s) a.sasi = s;
     var m = U(t).match(/(?:MOTORNUMMER|MOTOR-?NR\.?|ENGINE (?:NO|NUMBER)|MOTOR NO)\s*[:.]?\s*([A-Z0-9][A-Z0-9\-]{4,20})/);
     if (m) a.motorNo = alan(m[1], m[0], 'orta');
+    // Fatura no / tutar yalnız ARAÇ faturasından: şasi okunmuş olmalı, navlun faturası olmamalı
+    var M = U(t);
+    if (!s || sec.ipucu === 'navlun' || /NAVLUN|NAKL[I]YE BEDEL|S[I]GORTA BEDEL|FREIGHT CHARGE|FRACHTKOSTEN/.test(M)) return a;
+    var fn = faturaNoEtiket(M); if (fn) a.faturaNo = alan(fn.v, fn.ham, 'orta');
+    var tu = etiketliTutar(M, 'ZUM PREIS VON(?: NETTO)?|RECHNUNGS(?:BETRAG|SUMME|PREIS|ENDBETRAG)|GESAMT(?:BETRAG|SUMME|PREIS)|ENDBETRAG|KAUFPREIS|INVOICE (?:TOTAL|AMOUNT)|TOTAL AMOUNT|GRAND TOTAL') || eurTutar(M);
+    if (tu) a.tutar = alan(tu.v, tu.ham, 'orta');
     return a;
   }
-  var CIKARICI = { atr: atrAlanlari, cmr: cmrAlanlari, mrn: mrnAlanlari, ordino: ordinoAlanlari, ozet: ordinoAlanlari,
+  var CIKARICI = { atr: atrAlanlari, cmr: cmrAlanlari, mrn: mrnAlanlari, ihracat: ihracatAlanlari, ordino: ordinoAlanlari, ozet: ordinoAlanlari,
     coc: cocAlanlari, ulm: ulmAlanlari, fatura: faturaAlanlari };
 
   function cikar(metin, secenek) {
     secenek = secenek || {};
     var dosya = secenek.dosya ? { dosyaId: String(secenek.dosya.dosyaId || ''), ad: String(secenek.dosya.ad || '') } : { dosyaId: '', ad: '' };
     var sonuc = [];
-    belgeleriBol(metin, secenek.ipucu).forEach(function (b) {
+    belgeleriBol(metin, secenek.ipucu, dosya.ad).forEach(function (b) {
       var f = CIKARICI[b.tur];
       if (!f) return;
       var alanlar = {};
@@ -342,5 +511,5 @@
   }
 
   return { SURUM: SURUM, cikar: cikar, birlestir: birlestir, elleYaz: elleYaz, belgeleriBol: belgeleriBol, sasiBul: sasiBul,
-    brutBul: brutBul, etiketDegerEsle: etiketDegerEsle };
+    brutBul: brutBul, etiketDegerEsle: etiketDegerEsle, mrnGecerli: mrnGecerli };
 });
