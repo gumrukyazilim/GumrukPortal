@@ -8943,7 +8943,7 @@ window.isoToTr = function(iso) {
 
 // ═══════════════════════════════════════════════════════════════
 // GELECEK ARAÇ — TEK TIKLA 4'LÜ PAKET (APM + TSE Tutanağı + ULM + Egzoz)
-// Gelen Araçlar'daki motoru (window.TSE.tse3LuPaketUret, tse-baglanti.js?v=178) AYNEN
+// Gelen Araçlar'daki motoru (window.TSE.tse3LuPaketUret, tse-baglanti.js?v=179) AYNEN
 // kullanır; burada yalnızca veri toplanır, Drive klasörü sağlanır ve sonuç
 // bağlantıları Gelecek Araç kaydına yazılır.
 // ═══════════════════════════════════════════════════════════════
@@ -9069,7 +9069,7 @@ window.gelecekDortluPaketUret = async function() {
     if (window.denetimKilitKontrol && !window.denetimKilitKontrol(arac.sasi, "TSE 4'lü paket")) return;
     if (!arac.firma || !arac.marka) { alert('⚠️ Drive klasörü için Firma ve Marka alanları gerekli.'); return; }
     if (!window.TSE || typeof window.TSE.tse3LuPaketUret !== 'function') {
-        alert('⚠️ TSE paket modülü (tse-baglanti.js?v=178) yüklenemedi. Sayfayı yenileyip tekrar deneyin.');
+        alert('⚠️ TSE paket modülü (tse-baglanti.js?v=179) yüklenemedi. Sayfayı yenileyip tekrar deneyin.');
         return;
     }
     if (btn) { btn.disabled = true; btn.style.opacity = '.6'; }
@@ -16646,6 +16646,24 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
     // yok sayılır; sadeceBos=true ise (otomatik tarama) dolu alanlara dokunulmaz.
     // Transferler Belge ID'ye göre listeye eklenir/güncellenir.
     window.aracVerisiBirlestir = function(arac, alanlar, transferler, sadeceBos, ekKayit, otomatik) {
+        window.bkTransferSilinmis = window.bkTransferSilinmis || function(k, id) {
+            let no = window.bkTransferNo(id);
+            return !!no && ((k && k.silinenTransferler) || []).indexOf(no) > -1;
+        };
+        // Elle (yapıştırma / form) veya "Tümünü Yeniden Oku" ile yeniden istenen Belge ID silinenlerden çıkar
+        window.bkTransferSilmeKaldir = window.bkTransferSilmeKaldir || function(arac, idler) {
+            let nolar = (idler || []).map(function(x) { return window.bkTransferNo(x); }).filter(Boolean);
+            if(!arac || !nolar.length) return;
+            let sasi = String(arac.sasi || '').toLocaleUpperCase('tr');
+            let isle = function(k) {
+                if(!k || !Array.isArray(k.silinenTransferler)) return;
+                if(k !== arac && (!sasi || String(k.sasi || '').toLocaleUpperCase('tr') !== sasi)) return;
+                k.silinenTransferler = k.silinenTransferler.filter(function(x) { return nolar.indexOf(x) === -1; });
+            };
+            isle(arac);
+            (window.declarationsData || []).forEach(isle);
+            Object.keys(window.firmData || {}).forEach(function(f) { (window.firmData[f] || []).forEach(isle); });
+        };
         if(!arac) return false;
         alanlar = alanlar || {};
         [alanlar, ekKayit].forEach(function(kaynak, i) {
@@ -16681,6 +16699,8 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
                 if(mevcut !== v) { kayit[k] = (k === 'fatura' && !isNaN(parseFloat(v))) ? parseFloat(v) : v; degisti = true; }
             });
             transferler.forEach(function(t) {
+                // Karttan silinen Belge ID otomatik okumayla geri gelmez
+                if(window.bkTransferSilinmis(kayit, t.belgeId)) return;
                 let liste = Array.isArray(kayit.transferler) ? kayit.transferler.slice() : [];
                 let i = t.belgeId ? liste.findIndex(function(x) { return window.bkTransferNo(x.belgeId) === window.bkTransferNo(t.belgeId); }) : -1;
                 if(i > -1) {
@@ -16747,6 +16767,7 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         if(ek && ek.atrNo && String(ek.atrNo).trim()) ekRozet.ATR = true;
         if(ek && ek.tseBelgeNo && String(ek.tseBelgeNo).trim()) ekRozet.TSE = 2;
         if(ek && ((ek.btkYaziNo && String(ek.btkYaziNo).trim()) || /^\d{15}$/.test(String(ek.imei || '').trim()))) ekRozet.IMEI = true;
+        if(transfer && window.bkTransferSilmeKaldir) window.bkTransferSilmeKaldir(arac, [transfer.belgeId]);
         if(window.aracVerisiBirlestir(arac, ek || {}, transfer ? [transfer] : [], false, Object.keys(ekRozet).length ? { evrakler: ekRozet } : null)) {
             if(typeof window.saveData === 'function') { window.saveData('decl'); window.saveData('firm'); }
         }
@@ -17827,6 +17848,8 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         if(Object.keys(cocKlasor).length || Object.keys(cocTr).length || doluStr(arac.cocText)) rozetGuncelle.COC = true;
         if(doluStr(alanlar.tseBelgeNo) || doluStr(arac.tseBelgeNo)) rozetGuncelle.TSE = 2;
         if(doluStr(alanlar.btkYaziNo) || doluStr(arac.btkYaziNo) || /^\d{15}$/.test(String(alanlar.imei || arac.imei || '').trim())) rozetGuncelle.IMEI = true;
+        if(tumunuOku && window.bkTransferSilmeKaldir) window.bkTransferSilmeKaldir(arac, transferler.map(function(t) { return t && t.belgeId; }));
+        else if(window.bkTransferSilinmis) transferler = transferler.filter(function(t) { return !window.bkTransferSilinmis(arac, t && t.belgeId); });
         if(transferler.some(function(t) { return t && doluStr(t.belgeId); }) || (window.bkGecerliTransferIdVar && window.bkGecerliTransferIdVar(arac))) rozetGuncelle.T_ID = true;
         if(navlunFatura || doluStr(alanlar.navlunFaturaNo) || doluStr(arac.navlunFaturaNo) || (!isNaN(navlunTutarN) && navlunTutarN > 0)) rozetGuncelle.N_FATURA = true;
         if(rapor.bulunan.some(function(b) { return /→\s*RAPOR\b|ULM|UYGUNLUK\s*RAPORU|TSE\s*ONAY/i.test(b); })) rozetGuncelle.ONAY = true;
@@ -18413,7 +18436,7 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
             }
             if(kilit.transferler && kilit.transferler.length) {
                 let eski = Array.isArray(kayit.transferler) ? kayit.transferler : [];
-                let liste = kilit.transferler.map(function(k) {
+                let liste = kilit.transferler.filter(function(k) { return !(window.bkTransferSilinmis && window.bkTransferSilinmis(kayit, k.id)); }).map(function(k) {
                     let m = String(k.metin || '').match(/([\d.,]+)\s*([A-Z]{3})?\s*\(\s*(\d{2}\.\d{2}\.\d{4})\s*\)/);
                     let e = eski.find(function(x) { return x && window.bkTransferNo(x.belgeId) === window.bkTransferNo(k.id); }) || {};
                     return Object.assign({}, e, banka, {
@@ -18766,10 +18789,11 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         let hamBanka = t.bankaAdi || '', hamSube = t.subeAdi || '';
         if(coz && (!banka || banka.replace(/\D/g, '') === kod12)) { banka = coz.tamAd; hamBanka = coz.bankaAdi; hamSube = coz.subeAdi; }
         let kisa = banka ? window.bkBankaKisa(hamBanka, hamSube) || banka : '';
-        return '<div class="bk-transfer-satir" style="display:contents;" data-eft="' + (t.eftKodu || '') + '" data-sube="' + (t.subeKodu || '') + '" data-il="' + (t.ilKodu || '') + '" data-kod="' + (kod12 || '') + '"' +
+        let silBtn = '<button type="button" class="copy-btn no-print bk-tr-sil" data-html2canvas-ignore="true" title="Bu transfer satırını sil" onclick="window.bkTransferSil(this)">🗑️</button>';
+        return '<div class="bk-transfer-satir" style="display:contents;" data-bid="' + ea(t.belgeId) + '" data-tutar="' + ea(t.tutar) + '" data-tarih="' + ea(t.tarih) + '" data-eft="' + (t.eftKodu || '') + '" data-sube="' + (t.subeKodu || '') + '" data-il="' + (t.ilKodu || '') + '" data-kod="' + (kod12 || '') + '"' +
             ' data-banka-ham="' + ea(hamBanka) + '" data-sube-ham="' + ea(hamSube) + '" data-banka-kisa="' + ea(kisa) + '">' +
             '<div class="byn-item"><span class="byn-label">Transfer ' + (n + 1) + ' · Belge ID</span>' +
-                '<span class="byn-val" style="white-space:nowrap; flex-wrap:nowrap;">' + duz('', bid, 'Belge ID').replace('id=""', 'data-alan="belgeId"') + (kopyaBtn ? kopyaBtn(bid) : '') + '</span></div>' +
+                '<span class="byn-val" style="white-space:nowrap; flex-wrap:nowrap;">' + duz('', bid, 'Belge ID').replace('id=""', 'data-alan="belgeId"') + (kopyaBtn ? kopyaBtn(bid) : '') + silBtn + '</span></div>' +
             '<div class="byn-item"><span class="byn-label">Transfer Tutar &amp; Tarih</span>' +
                 '<span class="byn-val">' + duz('', tutarTr, 'Tutar').replace('id=""', 'data-alan="tutar"') + ' ' + duz('', window.bkDovizNormalize(t.doviz), 'Döviz').replace('id=""', 'data-alan="doviz"') +
                 // Tarih boşsa yazdırma / PDF'te parantez hiç basılmaz; banka adı satırda gösterilmez (28. kutuda yazıyor), kayıt için gizli tutulur
@@ -18785,6 +18809,37 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         let n = lst.querySelectorAll('.bk-transfer-satir').length;
         let grid = document.getElementById('bk-tr-grid');
         if(grid) grid.insertAdjacentHTML('beforeend', window.bkTransferSatiri({}, n, duz, null));
+    };
+
+    // Transfer satırını sil: kalanlar yeniden numaralanır, decl + firm kaydedilir. Karttaki diğer düzenlemelere dokunulmaz.
+    window.bkTransferSil = function(btn) {
+        let satir = btn && btn.closest('.bk-transfer-satir'), a = window._bkAktif;
+        if(!satir || !a) return;
+        let bid = String(satir.dataset.bid || '').trim();
+        if(!confirm('Bu transfer satırı silinsin mi?' + (bid ? '\n\nBelge ID: ' + bid : ''))) return;
+        let kayitli = bid || satir.dataset.tutar || satir.dataset.tarih;
+        satir.remove();
+        document.querySelectorAll('#bk-transfer-listesi .bk-transfer-satir .byn-item:first-child .byn-label').forEach(function(el, i) { el.textContent = 'Transfer ' + (i + 1) + ' · Belge ID'; });
+        if(!kayitli) return;   // henüz kaydedilmemiş boş satır
+        let d = a.d, no = window.bkTransferNo(bid), sasi = String(d.sasi || '').toLocaleUpperCase('tr');
+        let ayni = function(x) {
+            if(no) return window.bkTransferNo(x.belgeId) === no;
+            return !x.belgeId && String(x.tarih || '') === satir.dataset.tarih && (!x.tutar || String(x.tutar) === satir.dataset.tutar);
+        };
+        let uygula = function(k) {
+            if(!k || (k !== d && (!sasi || String(k.sasi || '').toLocaleUpperCase('tr') !== sasi))) return;
+            k.transferler = (Array.isArray(k.transferler) ? k.transferler : []).filter(function(x) { return x && !ayni(x); });
+            if(no && (k.silinenTransferler || []).indexOf(no) === -1) k.silinenTransferler = (k.silinenTransferler || []).concat(no);
+            // Geçerli Belge ID kalmadıysa T_ID "bekleniyor"a döner
+            if(!window.bkGecerliTransferIdVar(k)) ['evrakler', 'evraklerManuel'].forEach(function(alan) {
+                if(k[alan] && k[alan].T_ID === true) { k[alan] = Object.assign({}, k[alan]); delete k[alan].T_ID; }
+            });
+        };
+        uygula(d);
+        (window.declarationsData || []).forEach(uygula);
+        Object.keys(window.firmData || {}).forEach(function(f) { (window.firmData[f] || []).forEach(uygula); });
+        if(typeof window.saveData === 'function') { window.saveData('decl'); window.saveData('firm'); }
+        if(typeof window.showToast === 'function') window.showToast('🗑️ Transfer satırı silindi', 'success');
     };
 
     // Kart üzerinde elle düzenlenen A.TR, 28. kutu banka kodu ve transferleri araca kaydet
@@ -18908,6 +18963,8 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
             k.bilgeBankaKodu = kod;
             k.bilgeBankaKoduManuel = !!kod;
             k.transferler = window.bkTransferTekil(transferler);
+            // Elle yeniden yazılan Belge ID artık "silinmiş" sayılmaz
+            if(Array.isArray(k.silinenTransferler)) k.silinenTransferler = k.silinenTransferler.filter(function(no) { return !transferler.some(function(t) { return window.bkTransferNo(t.belgeId) === no; }); });
             if(window.bkGecerliTransferIdVar && window.bkGecerliTransferIdVar(k)) {
                 k.evrakler = Object.assign({}, k.evrakler || {});
                 if(k.evrakler.T_ID !== false) k.evrakler.T_ID = true;
@@ -32246,7 +32303,7 @@ window._gunlukOtoYedek = function() {
 })();
 
 </script>
-<script src="tse-baglanti.js?v=178"></script>
+<script src="tse-baglanti.js?v=179"></script>
 <script src="denetim-motoru.js?v=2026-12-23-d8"></script>
 <script src="evrak-cikarici.js?v=2026-12-23-c5"></script>
 </body>
