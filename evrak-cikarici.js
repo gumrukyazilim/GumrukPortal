@@ -21,7 +21,7 @@
 })(typeof window !== 'undefined' ? window : this, function (DM) {
   'use strict';
 
-  var SURUM = '2026-12-23-c5';
+  var SURUM = '2026-12-29-c6';
   var GUVEN_PUAN = { yuksek: 3, orta: 2, dusuk: 1 };
 
   function U(s) { return String(s == null ? '' : s).toLocaleUpperCase('tr').replace(/İ/g, 'I'); }
@@ -29,6 +29,28 @@
   function kodTemizle(s) { return String(s).replace(/[\[(]\s*\d{2}\s?\d{2}(?:\s?\d{3})?\s*[\])]/g, ' '); }
   function kes(s, i, n) { return String(s).slice(Math.max(0, i), i + (n || 80)).replace(/\s+/g, ' ').trim(); }
   function alan(deger, ham, guven) { return { deger: deger, ham: String(ham || '').slice(0, 120), guven: guven || 'orta' }; }
+
+  // ── Giriş gümrük kapısı: T1/T2 51. kutu (NCTS 17 04, geçiş gümrük idaresi) ──
+  // Yalnız geçiş idaresi başlığının altındaki TR kodu okunur; varış (53. kutu), hareket ve çıkış idareleri alınmaz.
+  var GECIS_BASLIK = /DURCHGANGSZOLL?ST\w*|OFFICES?\s*(?:\(S\))?\s*OF\s+TRANSIT|TRANSIT\s+OFFICES?|TRANS[I]T\s+(?:G[UÜ]MR[UÜ]K\s+)?(?:[I]DARE(?:S[I]|LER[I])|M[UÜ]D[UÜ]RL[UÜ][GĞ][UÜ])|GE[CÇ][I][SŞ]\s+G[UÜ]MR[UÜ]K\s+(?:[I]DARE(?:S[I]|LER[I])|M[UÜ]D[UÜ]RL[UÜ][GĞ][UÜ])|ТРМУ|МУ\s+НА\s+ТРАНЗИТ|UFFICIO\s+DI\s+PASSAGGIO|BUREAU\s+DE\s+PASSAGE/g;
+  var BOLUM_SONU = /ABGANGSZOL|AUSGANGSZOL|BEST[I]MMUNGSZOL|HAREKET\s+G[UÜ]M|VAR[I][SŞ]\s+G[UÜ]M|[CÇ][I]K[I][SŞ]\s+(?:G[UÜ]M|KAPIS)|OFF[I]CE\s+OF\s+(?:DEPARTURE|DEST[I]NAT[I]ON|EX[I]T)|DEST[I]NAT[I]ON|DEPARTURE|ОМУ|ПМУ|МУ\s+НА\s+НАПУСКАНЕ|KONTROL/;
+  function girisGumrugu(metin) {
+    var M = U(metin), sonuc = { kod: '', adaylar: [], belge: '', disGiden: false }, m;
+    // Türkiye'den çıkan beyan (hareket idaresi TR): 51. kutudaki TR kodu giriş kapısı değil, çıkıştır
+    sonuc.disGiden = /HAREKET\s+G[UÜ]MR[UÜ]K\s+[I]DARES[I][^\n]{0,20}(?:\n\s*){0,3}TR\s?\d{6}/.test(M);
+    if (sonuc.disGiden) return sonuc;
+    GECIS_BASLIK.lastIndex = 0;
+    while ((m = GECIS_BASLIK.exec(M))) {
+      var parca = M.slice(m.index + m[0].length, m.index + m[0].length + 160);
+      var son = parca.search(BOLUM_SONU);
+      if (son > -1) parca = parca.slice(0, son);
+      var re = /(?:^|[^A-Z0-9])TR\s*[:\-]?\s*(\d{6})(?!\d)/g, k;
+      while ((k = re.exec(parca))) if (sonuc.adaylar.indexOf(k[1]) === -1) sonuc.adaylar.push(k[1]);
+    }
+    if (sonuc.adaylar.length === 1) sonuc.kod = sonuc.adaylar[0];
+    if (sonuc.adaylar.length) sonuc.belge = /(?:^|[^A-Z0-9])T\s?2(?![A-Z0-9])/.test(M) ? 'T2' : /(?:^|[^A-Z0-9])T\s?1(?![A-Z0-9])/.test(M) ? 'T1' : 'T1/T2';
+    return sonuc;
+  }
 
   // ── Belge bölme ──────────────────────────────────────────────────────
   var ISARET = [
@@ -518,6 +540,6 @@
     return ea;
   }
 
-  return { SURUM: SURUM, cikar: cikar, birlestir: birlestir, elleYaz: elleYaz, belgeleriBol: belgeleriBol, sasiBul: sasiBul,
+  return { girisGumrugu: girisGumrugu,  SURUM: SURUM, cikar: cikar, birlestir: birlestir, elleYaz: elleYaz, belgeleriBol: belgeleriBol, sasiBul: sasiBul,
     brutBul: brutBul, etiketDegerEsle: etiketDegerEsle, mrnGecerli: mrnGecerli };
 });
