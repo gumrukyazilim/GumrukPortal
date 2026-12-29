@@ -8943,7 +8943,7 @@ window.isoToTr = function(iso) {
 
 // ═══════════════════════════════════════════════════════════════
 // GELECEK ARAÇ — TEK TIKLA 4'LÜ PAKET (APM + TSE Tutanağı + ULM + Egzoz)
-// Gelen Araçlar'daki motoru (window.TSE.tse3LuPaketUret, tse-baglanti.js?v=180) AYNEN
+// Gelen Araçlar'daki motoru (window.TSE.tse3LuPaketUret, tse-baglanti.js?v=181) AYNEN
 // kullanır; burada yalnızca veri toplanır, Drive klasörü sağlanır ve sonuç
 // bağlantıları Gelecek Araç kaydına yazılır.
 // ═══════════════════════════════════════════════════════════════
@@ -9069,7 +9069,7 @@ window.gelecekDortluPaketUret = async function() {
     if (window.denetimKilitKontrol && !window.denetimKilitKontrol(arac.sasi, "TSE 4'lü paket")) return;
     if (!arac.firma || !arac.marka) { alert('⚠️ Drive klasörü için Firma ve Marka alanları gerekli.'); return; }
     if (!window.TSE || typeof window.TSE.tse3LuPaketUret !== 'function') {
-        alert('⚠️ TSE paket modülü (tse-baglanti.js?v=180) yüklenemedi. Sayfayı yenileyip tekrar deneyin.');
+        alert('⚠️ TSE paket modülü (tse-baglanti.js?v=181) yüklenemedi. Sayfayı yenileyip tekrar deneyin.');
         return;
     }
     if (btn) { btn.disabled = true; btn.style.opacity = '.6'; }
@@ -17522,6 +17522,36 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
     // Hızlı yol: listAracEvraklari (öncelikli adlar önde) + ocrAracEvrak 4'lü
     // paralel. Apps Script'te bu uçlar yoksa eski readAracEvraklari'na düşer.
     // Taranan veriler Firebase'e yazılır; kart açılışta Drive'ı yeniden taramaz.
+    // Taranmış dosyalar normal taramada atlanır; 51. kutu kuralı gelmeden okunanlar bu yüzden boş kalıyordu.
+    // Yalnız giriş gümrüğü okunur, diğer alanlara dokunulmaz. Aynı okuyucu sürümüyle ikinci kez denenmez.
+    window.bkGirisGumruguEskiEvraktan = async function(arac, ilerleme) {
+        let sonuc = { kod: '', kaynak: '', adaylar: [], denendi: '' };
+        let EC = window.EvrakCikarici;
+        if(!EC || !EC.girisGumrugu || !arac || !arac.evrakLink) return sonuc;
+        if(String(arac.girisGumrukKodu || '').trim() || arac.girisGumrukKaynak === 'Elle' || arac.girisTarama === EC.SURUM) return sonuc;
+        let taranmis = arac.taranmisEvraklar || {};
+        if(!Object.keys(taranmis).length) return sonuc;
+        let hata = false, belge = '';
+        let liste = await window.bkGasCagir({ action: 'listAracEvraklari', evrakLink: arac.evrakLink }, 60000);
+        if(!liste || !liste.success) return sonuc;
+        let adaylar = (liste.dosyalar || []).filter(function(f) {
+            return taranmis[String(f.id)] && /(^|[^A-Z0-9])(T\s?[12]|MRN|TRANSIT|NCTS|CMR|ORD[Iİ]NO)([^A-Z]|$)/.test(String(f.ad || '').toLocaleUpperCase('tr').replace(/[_\-\.]+/g, ' '));
+        });
+        for(let i = 0; i < adaylar.length; i++) {
+            if(ilerleme) ilerleme('51. kutu için yeniden okunuyor: ' + adaylar[i].ad);
+            try {
+                let o = await window.bkGasCagir({ action: 'ocrAracEvrak', evrakLink: arac.evrakLink, fileId: adaylar[i].id }, 180000);
+                if(!o || !o.success) { hata = true; continue; }
+                let g = EC.girisGumrugu(String(o.metin || '').replace(/\\([#.\-\[\]()*&_])/g, '$1'));
+                g.adaylar.forEach(function(k) { if(sonuc.adaylar.indexOf(k) === -1) sonuc.adaylar.push(k); });
+                if(g.kod) belge = g.belge;
+            } catch(e) { hata = true; }
+        }
+        if(!hata && sonuc.adaylar.length === 1) { sonuc.kod = sonuc.adaylar[0]; sonuc.kaynak = (belge || 'T1/T2') + ' (51. Kutu)'; }
+        if(!hata) sonuc.denendi = EC.SURUM;
+        return sonuc;
+    };
+
     window.aracTumEvraklariniCozumle = async function(arac, ilerleme, tumunuOku) {
         if(!arac) return null;
         if(!arac.evrakLink) throw new Error('Araç klasörü tanımlı değil (evrakLink yok).');
@@ -17688,6 +17718,15 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
             throw new Error((liste && liste.error) || 'Drive klasörü okunamadı');
         }
 
+        let girisDenendi = '';
+        if(!tumunuOku && !girisOkunan.length && window.bkGirisGumruguEskiEvraktan) {
+            try {
+                let eg = await window.bkGirisGumruguEskiEvraktan(arac, ilerleme);
+                girisDenendi = eg.denendi;
+                if(eg.kod) { alanlar.girisGumrukKodu = eg.kod; alanlar.girisGumrukKaynak = eg.kaynak; rapor.bulunan.push('Giriş gümrüğü TR' + eg.kod); }
+                else if(eg.adaylar.length > 1) rapor.uyarilar.push('51. kutuda birden çok geçiş gümrüğü var (' + eg.adaylar.map(function(k) { return 'TR' + k; }).join(', ') + '); giriş kapısı yazılmadı.');
+            } catch(e) {}
+        }
         if(girisOkunan.length > 1) {
             delete alanlar.girisGumrukKodu; delete alanlar.girisGumrukKaynak;
             rapor.uyarilar = (rapor.uyarilar || []).concat('T1/T2 belgelerinde farklı giriş gümrüğü okundu (' + girisOkunan.map(function(k) { return 'TR' + k; }).join(', ') + '); yazılmadı.');
@@ -17874,6 +17913,7 @@ ${d.kiymet?'<span style="color:var(--kiymet-color);font-size:12px;font-weight:60
         }
         window.aracVerisiBirlestir(arac, alanlar, transferler, true, Object.assign(tasimaBelgesi ? { tasimaBelgesiVar: true } : {}, ekEvrakAlanlari, {
             taranmisEvraklar: taranan,
+            ...(girisDenendi ? { girisTarama: girisDenendi } : {}),
             evrakTaramaTarihi: window.formatTRDate ? window.formatTRDate(new Date()) : new Date().toLocaleDateString('tr-TR')
         }));
         if(typeof window.saveData === 'function') {
@@ -32321,7 +32361,7 @@ window._gunlukOtoYedek = function() {
 })();
 
 </script>
-<script src="tse-baglanti.js?v=180"></script>
+<script src="tse-baglanti.js?v=181"></script>
 <script src="denetim-motoru.js?v=2026-12-23-d8"></script>
 <script src="evrak-cikarici.js?v=2026-12-29-c6"></script>
 </body>
