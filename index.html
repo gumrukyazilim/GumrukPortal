@@ -5353,7 +5353,7 @@ div[style*="position: relative"] > input {
         </div>
         <div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--border);"><span style="color:var(--text-secondary);">TRT (%0.8)</span><span id="res-trt" style="font-weight:600;">0 ₺</span></div>
         <div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--border);"><span style="color:var(--text-secondary);">ÖTV Matrahı</span><span id="res-otv-matrahi" style="font-weight:600;">0 ₺</span></div>
-        <div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--border);background:rgba(239,68,68,0.04);margin:0 -8px;padding:5px 8px;border-radius:4px;"><span style="color:var(--danger);font-weight:600;">Hesaplanan ÖTV</span><span id="res-otv-tutar" style="font-weight:700;color:var(--danger);">0 ₺</span></div>
+        <div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--border);background:rgba(239,68,68,0.04);margin:0 -8px;padding:5px 8px;border-radius:4px;"><span id="res-otv-lbl" style="color:var(--danger);font-weight:600;">Hesaplanan ÖTV</span><span id="res-otv-tutar" style="font-weight:700;color:var(--danger);">0 ₺</span></div>
         <div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--border);"><span style="color:var(--text-secondary);">KDV Matrahı</span><span id="res-kdv-matrahi" style="font-weight:600;">0 ₺</span></div>
         <div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--border);"><span style="color:var(--text-secondary);">KDV Tutarı</span><span id="res-kdv-tutar" style="font-weight:600;">0 ₺</span></div>
         <div style="display:flex;justify-content:space-between;padding:8px 10px;margin-top:6px;background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.2);border-radius:8px;"><span style="font-weight:700;color:var(--danger);">VERGİ TOPLAMI</span><span id="res-toplam-vergi" style="font-weight:800;color:var(--danger);font-size:14px;">0 ₺</span></div>
@@ -6517,6 +6517,16 @@ button.vg-tool { font: inherit; text-align: left; cursor: pointer; width: 100%; 
     return '3000+';
   }
   var TRT_ORANI = 0.008;   // calculateTaxes ile aynı
+  // 87.03 asgari maktu ÖTV (ÖTV (II) Sayılı Liste, Seri No: 18, yürürlük 01.01.2027): nispi orandan
+  // bulunan ÖTV bu tutardan az olamaz (T sınıfı hariç). L sınıfında (4 kW+ elektrikli L) taban 38.300 TL.
+  // ÖTV oranı %0 (istisna, ör. engelli) ise uygulanmaz.
+  var OTV_ASGARI_8703_TL = 127800, OTV_ASGARI_L_SINIFI_TL = 38300;
+  /** Nispi ÖTV tutarına 87.03 asgari tabanı uygular. Dönüş: { tl, asgari:boolean } */
+  function otvAsgariUygula(otvTL, oran, taban) {
+    taban = taban || OTV_ASGARI_8703_TL;
+    if (!(Number(oran) > 0) || !(otvTL < taban)) return { tl: otvTL, asgari: false };
+    return { tl: taban, asgari: true };
+  }
   /** Kayıttaki kıymetten MTV taşıt değeri (= KDV matrahı, KDV hariç) tahmini.
    *  g: { dovizTutar, kur, yakit, cc, kw, gvOran?, otvOrani? }  otvOrani verilirse otomobil dilimi yerine o kullanılır
    *  (ör. 87.04 4x4 arazi taşıtı). Navlun, sigorta, yurt içi gider,
@@ -6534,11 +6544,14 @@ button.vg-tool { font: inherit; text-align: left; cursor: pointer; width: 100%; 
     var otvM = cif + gv + trt;
     var oran = Number(g.otvOrani) > 0 ? Number(g.otvOrani) : otvOtomobilOrani(g.yakit, motor, otvM);
     var otv = otvM * oran / 100;
+    // Asgari ÖTV yalnız otomatik binek (87.03) diliminde; otvOrani verilen 87.04 vb. durumlarda uygulanmaz
+    var asgari = !(Number(g.otvOrani) > 0) && otvAsgariUygula(otv, oran).asgari;
+    if (asgari) otv = OTV_ASGARI_8703_TL;
     var deger = yuvarla(otvM + otv);
     return {
       tasitDegeriTL: deger, cifTL: yuvarla(cif), otvMatrahiTL: yuvarla(otvM), otvOrani: oran, otvTL: yuvarla(otv), motorDilimi: motor,
       dokum: [['CIF (kıymet × kur)', yuvarla(cif)], ['Gümrük vergisi (%' + gvO + ')', yuvarla(gv)], ['TRT payı (%0,8)', yuvarla(trt)],
-        ['ÖTV matrahı', yuvarla(otvM)], ['ÖTV (%' + oran + ')', yuvarla(otv)], ['Taşıt değeri (KDV matrahı)', deger]]
+        ['ÖTV matrahı', yuvarla(otvM)], [asgari ? 'ÖTV (asgari tutar)' : 'ÖTV (%' + oran + ')', yuvarla(otv)], ['Taşıt değeri (KDV matrahı)', deger]]
     };
   }
 
@@ -6564,6 +6577,9 @@ button.vg-tool { font: inherit; text-align: left; cursor: pointer; width: 100%; 
     mtvYasGrubu: mtvYasGrubu,
     mtvKwKriter: mtvKwKriter,
     otvOtomobilOrani: otvOtomobilOrani,
+    OTV_ASGARI_8703_TL: OTV_ASGARI_8703_TL,
+    OTV_ASGARI_L_SINIFI_TL: OTV_ASGARI_L_SINIFI_TL,
+    otvAsgariUygula: otvAsgariUygula,
     otvMotorDilimi: otvMotorDilimi,
     tasitDegeriTahmin: tasitDegeriTahmin,
     tlBicim: tlBicim,
@@ -8983,7 +8999,7 @@ window.isoToTr = function(iso) {
 
 // ═══════════════════════════════════════════════════════════════
 // GELECEK ARAÇ — TEK TIKLA 4'LÜ PAKET (APM + TSE Tutanağı + ULM + Egzoz)
-// Gelen Araçlar'daki motoru (window.TSE.tse3LuPaketUret, tse-baglanti.js?v=183) AYNEN
+// Gelen Araçlar'daki motoru (window.TSE.tse3LuPaketUret, tse-baglanti.js?v=184) AYNEN
 // kullanır; burada yalnızca veri toplanır, Drive klasörü sağlanır ve sonuç
 // bağlantıları Gelecek Araç kaydına yazılır.
 // ═══════════════════════════════════════════════════════════════
@@ -9109,7 +9125,7 @@ window.gelecekDortluPaketUret = async function() {
     if (window.denetimKilitKontrol && !window.denetimKilitKontrol(arac.sasi, "TSE 4'lü paket")) return;
     if (!arac.firma || !arac.marka) { alert('⚠️ Drive klasörü için Firma ve Marka alanları gerekli.'); return; }
     if (!window.TSE || typeof window.TSE.tse3LuPaketUret !== 'function') {
-        alert('⚠️ TSE paket modülü (tse-baglanti.js?v=183) yüklenemedi. Sayfayı yenileyip tekrar deneyin.');
+        alert('⚠️ TSE paket modülü (tse-baglanti.js?v=184) yüklenemedi. Sayfayı yenileyip tekrar deneyin.');
         return;
     }
     if (btn) { btn.disabled = true; btn.style.opacity = '.6'; }
@@ -23812,6 +23828,14 @@ if(tipEl)state['calc-arac-tipi']=tipEl.value;
     }
 
     let otvT = otvM * (otvO / 100);
+    // 87.03 asgari ÖTV tabanı (01.01.2027): motosiklet (87.11) dışındaki binek hesapta, oran > 0 ise
+    window._otvAsgariUygulandi = false;
+    if (!(window._motoSeciliMi && window._motoSeciliMi())) {
+        let _asg = window.VergiMotoru.otvAsgariUygula(otvT, otvO);
+        otvT = _asg.tl; window._otvAsgariUygulandi = _asg.asgari;
+    }
+    let _otvLbl = document.getElementById('res-otv-lbl');
+    if (_otvLbl) _otvLbl.textContent = window._otvAsgariUygulandi ? 'Hesaplanan ÖTV (asgari tutar)' : 'Hesaplanan ÖTV';
 
     // KDV MATRAHI
     let kdvM = otvM + otvT; 
@@ -28842,6 +28866,7 @@ window.renderDeclarationsTable = function() {
 
 window._mevzuatCache = null;
 
+window.ENGELLI_OTV_SINIRI_8703_TL = 3673700;   // ÖTV (II) Seri No: 18, 01.01.2027 (önceki 2.873.900)
 window.mevzuatYukle = async function() {
     if (window._mevzuatCache) return window._mevzuatCache;
     if (!window._fbDb || !window._fbGet || !window._fbRef) {
@@ -28856,6 +28881,12 @@ window.mevzuatYukle = async function() {
             return null;
         }
         window._mevzuatCache = snap.val();
+        // ÖTV (II) Sayılı Liste Seri No: 18 (01.01.2027): engelli istisnası 87.03 üst sınırı 3.673.700 TL.
+        // Firebase'deki değer daha düşükse (eski 2.873.900) yalnız bellekte yükseltilir; Firebase'e yazılmaz.
+        try {
+            var _em3 = window._mevzuatCache.engelli_muafiyet && window._mevzuatCache.engelli_muafiyet.kategori_87_03;
+            if (_em3 && !(Number(_em3.vergiler_dahil_max_tl) >= window.ENGELLI_OTV_SINIRI_8703_TL)) _em3.vergiler_dahil_max_tl = window.ENGELLI_OTV_SINIRI_8703_TL;
+        } catch (e) { console.warn('[Faz1] Engelli sınırı güncellenemedi:', e); }
         console.log("[Faz1] Mevzuat cache yüklendi:", window._mevzuatCache._meta?.versiyon);
         return window._mevzuatCache;
     } catch (e) {
@@ -32403,7 +32434,7 @@ window._gunlukOtoYedek = function() {
 })();
 
 </script>
-<script src="tse-baglanti.js?v=183"></script>
+<script src="tse-baglanti.js?v=184"></script>
 <script src="denetim-motoru.js?v=2026-12-23-d8"></script>
 <script src="evrak-cikarici.js?v=2026-12-29-c6"></script>
 <script src="widget-koprusu.js?v=2026-12-30-a1"></script>
