@@ -5206,7 +5206,7 @@ div[style*="position: relative"] > input {
                         <input id="calc-kkdf-tutar" type="text" value="0" onfocus="window._kkdfLocked = true" oninput="window.formatCurrencyInput(this);window.calculateTaxes()">
                     </div>
                     <div class="input-group" style="margin:0;"><label>Yurt İçi (₺)</label><input id="calc-yurtici" type="text" value="25.000" oninput="window.formatCurrencyInput(this);window.calculateTaxes()"></div>
-                    <div class="input-group" style="margin:0;"><label>Damga V. (₺)</label><input id="calc-damga" type="text" value="1.605,80" oninput="window.formatCurrencyInput(this);window.calculateTaxes()"></div>
+                    <div class="input-group" style="margin:0;"><label>Damga V. (₺)</label><input id="calc-damga" type="text" value="2.052,60" oninput="window.formatCurrencyInput(this);window.calculateTaxes()"></div>
                 </div>
             </div>
             
@@ -8983,7 +8983,7 @@ window.isoToTr = function(iso) {
 
 // ═══════════════════════════════════════════════════════════════
 // GELECEK ARAÇ — TEK TIKLA 4'LÜ PAKET (APM + TSE Tutanağı + ULM + Egzoz)
-// Gelen Araçlar'daki motoru (window.TSE.tse3LuPaketUret, tse-baglanti.js?v=181) AYNEN
+// Gelen Araçlar'daki motoru (window.TSE.tse3LuPaketUret, tse-baglanti.js?v=183) AYNEN
 // kullanır; burada yalnızca veri toplanır, Drive klasörü sağlanır ve sonuç
 // bağlantıları Gelecek Araç kaydına yazılır.
 // ═══════════════════════════════════════════════════════════════
@@ -9109,7 +9109,7 @@ window.gelecekDortluPaketUret = async function() {
     if (window.denetimKilitKontrol && !window.denetimKilitKontrol(arac.sasi, "TSE 4'lü paket")) return;
     if (!arac.firma || !arac.marka) { alert('⚠️ Drive klasörü için Firma ve Marka alanları gerekli.'); return; }
     if (!window.TSE || typeof window.TSE.tse3LuPaketUret !== 'function') {
-        alert('⚠️ TSE paket modülü (tse-baglanti.js?v=181) yüklenemedi. Sayfayı yenileyip tekrar deneyin.');
+        alert('⚠️ TSE paket modülü (tse-baglanti.js?v=183) yüklenemedi. Sayfayı yenileyip tekrar deneyin.');
         return;
     }
     if (btn) { btn.disabled = true; btn.style.opacity = '.6'; }
@@ -23550,6 +23550,8 @@ if(tipEl)state['calc-arac-tipi']=tipEl.value;
         if(!saved) return false;
         try{
             let state=JSON.parse(saved);
+            // Damga vergisi 31.12.2026'dan itibaren 2.052,60 ₺: eski varsayılan kayıtlıysa yenisiyle değiştirilir (elle girilen başka tutar korunur)
+            if(state['calc-damga']==='1.605,80') state['calc-damga']='2.052,60';
             window._isRestoring = true;
             
             if(state['calc-yakit']){
@@ -32401,7 +32403,7 @@ window._gunlukOtoYedek = function() {
 })();
 
 </script>
-<script src="tse-baglanti.js?v=181"></script>
+<script src="tse-baglanti.js?v=183"></script>
 <script src="denetim-motoru.js?v=2026-12-23-d8"></script>
 <script src="evrak-cikarici.js?v=2026-12-29-c6"></script>
 <script src="widget-koprusu.js?v=2026-12-30-a1"></script>
